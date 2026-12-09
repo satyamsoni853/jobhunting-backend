@@ -7,7 +7,8 @@ import { encrypt, decrypt } from './smtp.js';
 import { dbEnabled, getKv, setKv, delKv } from './db.js';
 import { setUserFlow, redirectUri } from './googleAuth.js';
 import { store } from './store.js';
-import { isBlocked } from './blocklist.js';
+import { isBlocked, isBlockedAuthor } from './blocklist.js';
+import { JOB_CATEGORIES, addCustomRole } from './searchKeywords.js';
 import { verifyEmail } from './emailCheck.js';
 
 // "Send from my Gmail": any visitor connects their own Gmail (gmail.send), uploads their own resume PDF, writes their own
@@ -28,7 +29,8 @@ const MAX_QUEUE = 100;
 const MAX_RESUME = 2 * 1024 * 1024;
 const WEEK = 7 * 24 * 3600 * 1000;
 const clean = (v) => (v || '').replace(/\s+/g, '');
-const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+const EMAIL_RE = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g; // finds addresses in pasted text
+const EMAIL_ONE = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
 const users = new Map(); // id -> user
 const claims = new Map(); // one-time code -> { token, exp }
@@ -183,6 +185,36 @@ async function tick() {
   }
 }
 
+// Checks every address and queues the good ones for this user. Used by the paste box and by the LinkedIn extension.
+async function enqueueFor(u, list) {
+  const found = [...new Set(list.map((e) => String(e).toLowerCase()))].slice(0, 200);
+  const skipped = [];
+  let accepted = 0;
+  const room = MAX_QUEUE - u.queue.length;
+  for (const email of found) {
+    let why = '';
+    if (!EMAIL_ONE.test(email) || email.length > 120) why = 'not an email';
+    else if (email === u.email) why = 'your own address';
+    else if (accepted >= room) why = 'queue full';
+    else if (u.queue.some((j) => j.email === email)) why = 'already waiting';
+    else if (isBlocked(email)) why = 'not allowed';
+    else if (store.has(email) || recentlyMailed(email) || (u.history || []).some((h) => h.email === email && h.status === 'sent')) why = 'already mailed recently';
+    else {
+      const v = await verifyEmail(email);
+      if (!v.ok) why = v.reason;
+    }
+    if (why) skipped.push({ email, reason: why });
+    else {
+      u.queue.push({ email });
+      accepted++;
+    }
+  }
+  persist(u);
+  return { accepted, skipped, found: found.length };
+}
+
+const roles = (u) => (u.roles || []).filter((k) => JOB_CATEGORIES[k]);
+
 const view = (u) => ({
   email: u.email,
   hasResume: Boolean(u.resume),
@@ -191,6 +223,7 @@ const view = (u) => ({
   body: u.body || '',
   dailyLimit: DAILY_LIMIT(),
   sentToday: usedToday(u),
+  roles: roles(u),
   waiting: u.queue.map((j) => j.email),
   history: u.history.slice(-60).reverse(),
 });
@@ -301,29 +334,48 @@ export function registerUserMailer(app) {
     const u = req.u;
     if (!u.subject || !u.body) return res.status(400).json({ error: 'Save your subject and mail text first.' });
     if (limited(req, 20, 3600 * 1000)) return res.status(429).json({ error: 'Too many requests, wait a while.' });
-    const found = [...new Set((String(req.body?.recipients || '').match(EMAIL_RE) || []).map((e) => e.toLowerCase()))].slice(0, 200);
-    const skipped = [];
-    let accepted = 0;
-    const room = MAX_QUEUE - u.queue.length;
-    for (const email of found) {
-      let why = '';
-      if (email === u.email) why = 'your own address';
-      else if (accepted >= room) why = 'queue full';
-      else if (u.queue.some((j) => j.email === email)) why = 'already waiting';
-      else if (isBlocked(email)) why = 'not allowed';
-      else if (store.has(email) || recentlyMailed(email)) why = 'already mailed recently';
-      else {
-        const v = await verifyEmail(email);
-        if (!v.ok) why = v.reason;
-      }
-      if (why) skipped.push({ email, reason: why });
-      else {
-        u.queue.push({ email });
-        accepted++;
-      }
-    }
+    const { accepted, skipped, found } = await enqueueFor(u, String(req.body?.recipients || '').match(EMAIL_RE) || []);
     persist(u);
-    res.json({ accepted, skipped, found: found.length, ...view(u) });
+    res.json({ accepted, skipped, found, ...view(u) });
+  });
+
+
+  // ---- LinkedIn extension (runs in the user's own browser, sends the user's session token) ----
+  app.get('/api/user/roles', userAuth, (req, res) => res.json({ selected: roles(req.u) }));
+
+  app.put('/api/user/roles', userAuth, (req, res) => {
+    if (!Array.isArray(req.body?.selected)) return res.status(400).json({ error: 'selected must be an array' });
+    req.u.roles = [...new Set(req.body.selected)].filter((k) => JOB_CATEGORIES[k]);
+    persist(req.u);
+    res.json({ selected: roles(req.u) });
+  });
+
+  // the user types their own job: it becomes a chip and is selected for this user only
+  app.post('/api/user/roles/custom', userAuth, (req, res) => {
+    try {
+      const key = addCustomRole(req.body?.label);
+      req.u.roles = [...new Set([...roles(req.u), key])];
+      persist(req.u);
+      res.json({ key, selected: roles(req.u) });
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+
+  // the searches the extension should run on LinkedIn: the keywords of this user's roles
+  app.get('/api/user/queries', userAuth, (req, res) => {
+    const queries = [...new Set(roles(req.u).flatMap((k) => JOB_CATEGORIES[k].queries))];
+    res.json({ selected: roles(req.u), count: queries.length, queries });
+  });
+
+  // emails found by the extension: checked and queued, mailed later from this user's Gmail with their template and resume
+  app.post('/api/user/enqueue', userAuth, async (req, res) => {
+    const u = req.u;
+    if (!u.subject || !u.body) return res.status(400).json({ error: 'Save your subject and mail text on the site first.', accepted: 0 });
+    if (isBlockedAuthor(req.body?.author || {})) return res.json({ accepted: 0, reason: 'blocked author' });
+    const list = (Array.isArray(req.body?.emails) ? req.body.emails : []).slice(0, 20);
+    const r = await enqueueFor(u, list.map(String));
+    res.json({ accepted: r.accepted, skipped: r.skipped.length, queueLength: u.queue.length });
   });
 
   app.post('/api/user/cancel', userAuth, (req, res) => {
