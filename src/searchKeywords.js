@@ -224,10 +224,62 @@ const SELECTION_FILE = path.join(DATA_DIR, 'search-selection.json');
 
 let dbSelection = []; // used instead of the file when a database is connected
 
+// Roles typed in by the user ("what job do you want"). Each becomes a category with generated keywords.
+const CUSTOM_FILE = path.join(DATA_DIR, 'custom-roles.json');
+const MAX_CUSTOM = 15;
+let customRoles = []; // [{key, label}]
+
+const slug = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+function registerCustom() {
+  for (const k of Object.keys(JOB_CATEGORIES)) if (k.startsWith('custom-')) delete JOB_CATEGORIES[k];
+  for (const r of customRoles) JOB_CATEGORIES[r.key] = { ...generated(r.label, [r.label.toLowerCase()]), custom: true };
+}
+
+async function persistCustom() {
+  if (dbEnabled()) return setKv('customRoles', JSON.stringify(customRoles));
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.writeFileSync(CUSTOM_FILE, JSON.stringify(customRoles));
+}
+
+export function addCustomRole(text) {
+  const label = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (label.length < 2) throw new Error('Write the job you want, at least 2 letters');
+  const key = `custom-${slug(label)}`;
+  if (key === 'custom-') throw new Error('Use letters or numbers');
+  if (JOB_CATEGORIES[key]) return key;
+  if (customRoles.length >= MAX_CUSTOM) throw new Error(`Only ${MAX_CUSTOM} custom roles allowed, remove one first`);
+  customRoles.push({ key, label });
+  registerCustom();
+  persistCustom();
+  return key;
+}
+
+export function removeCustomRole(key) {
+  customRoles = customRoles.filter((r) => r.key !== key);
+  registerCustom();
+  persistCustom();
+  saveSelection(loadSelection().filter((k) => k !== key));
+}
+
+// Word rule for a custom role (used by the hunter and the jobs list)
+export function customRegex(key) {
+  const r = customRoles.find((c) => c.key === key);
+  return r ? new RegExp(r.label.split(' ').filter((w) => w.length > 1).map(escapeRe).join('.{0,15}'), 'i') : null;
+}
+
 export async function initSelection() {
-  if (!dbEnabled()) return;
+  if (!dbEnabled()) {
+    try { customRoles = JSON.parse(fs.readFileSync(CUSTOM_FILE, 'utf8')); } catch { customRoles = []; }
+    registerCustom();
+    return;
+  }
   const v = await getKv('selection');
   dbSelection = v ? JSON.parse(v) : [];
+  const c = await getKv('customRoles');
+  customRoles = c ? JSON.parse(c) : [];
+  registerCustom();
 }
 
 export function loadSelection() {
@@ -265,9 +317,26 @@ export function registerSearchRoutes(app, authMiddleware) {
         key,
         label: c.label,
         queries: c.queries,
+        custom: !!c.custom,
       })),
       selected: loadSelection(),
     });
+  });
+
+  // Public like the selection: the user types the job they want, it becomes a role chip
+  app.post('/api/job-categories/custom', (req, res) => {
+    try {
+      const key = addCustomRole(req.body?.label);
+      saveSelection([...loadSelection(), key]);
+      res.json({ key, selected: loadSelection() });
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+
+  app.delete('/api/job-categories/custom/:key', (req, res) => {
+    removeCustomRole(String(req.params.key));
+    res.json({ selected: loadSelection() });
   });
 
   app.put('/api/job-categories/selection', (req, res) => {

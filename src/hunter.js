@@ -1,5 +1,5 @@
 import { enqueueEmails } from './autoMailer.js';
-import { loadSelection } from './searchKeywords.js';
+import { loadSelection, customRegex } from './searchKeywords.js';
 import { GROUP_NAME_RE } from './blocklist.js';
 import { huntWeb, emailsForPost, huntAgencies } from './webLeads.js';
 
@@ -68,7 +68,7 @@ async function getJson(url) {
 
 async function runHunt() {
   const selected = loadSelection();
-  const matchers = (selected.length ? selected : Object.keys(CATEGORY_WORDS)).map((k) => CATEGORY_WORDS[k]);
+  const matchers = (selected.length ? selected : Object.keys(CATEGORY_WORDS)).map((k) => CATEGORY_WORDS[k] || customRegex(k)).filter(Boolean);
 
   let found = 0;
   for (const src of HN_THREADS) {

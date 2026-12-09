@@ -13,6 +13,7 @@ import { registerProfile } from './profile.js';
 import { registerOtp, requireProfileToken } from './otp.js';
 import { registerSatyamSend } from './satyamSend.js';
 import { checkGmailApi } from './gmailApi.js';
+import { registerUserMailer, initUsers } from './userMailer.js';
 import { registerGoogleAuth, initGoogle, googleConnectedAt } from './googleAuth.js';
 import { registerTailor } from './tailor/index.js';
 import { startScheduler, runTickNow } from './scheduler.js';
@@ -209,6 +210,7 @@ registerProfile(app, requireProfileToken);
 registerSatyamSend(app, requireProfileToken);
 
 registerGoogleAuth(app, requireKey);
+registerUserMailer(app);
 
 // Key protected: tests the Gmail API login without sending a mail
 app.get('/api/mail/check', requireKey, async (req, res) => res.json({ ...(await checkGmailApi()), connectedAt: googleConnectedAt() }));
@@ -233,6 +235,7 @@ try {
     await initManual();
   }
   await initGoogle();
+  await initUsers();
 } catch (e) {
   console.error('Database unavailable, using files instead:', e.message);
 }

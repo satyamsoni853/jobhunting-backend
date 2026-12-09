@@ -1,7 +1,7 @@
 import { analyzePost } from './tailor/analyze.js';
 import { SKILL_BY_ID } from './tailor/kb.js';
 import { minFit } from './tailor/index.js';
-import { loadSelection } from './searchKeywords.js';
+import { loadSelection, customRegex } from './searchKeywords.js';
 
 // Public job boards. They give an apply link, not a recruiter email, so these jobs are listed for the user
 // to open and apply to by hand. Each job links back to its source (Remote OK asks for this in its API terms).
@@ -232,7 +232,7 @@ const CATEGORY_MATCH = {
 };
 
 function matchesCategories(job, keys) {
-  const rules = keys.map((k) => CATEGORY_MATCH[k]);
+  const rules = keys.map((k) => CATEGORY_MATCH[k] || customRegex(k));
   if (rules.some((re) => !re)) return true; // a chosen category without a rule accepts everything
   const head = `${job.title} ${job.tags}`;
   return rules.some((re) => re.test(head) || (re === CATEGORY_MATCH.freelancing && re.test(job.blurb)));

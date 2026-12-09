@@ -22,9 +22,12 @@ export const storedRefreshToken = () => stored;
 
 // set when the sign-in finishes, so the website can tell that the new tab completed the connection
 let connectedAt = 0;
+let userFlow = null; // set by userMailer.js: visitors who connect their own Gmail
+export const setUserFlow = (f) => { userFlow = f; };
+
 export const googleConnectedAt = () => connectedAt;
 
-const redirectUri = () => `${(process.env.RENDER_EXTERNAL_URL || `http://localhost:${process.env.PORT || 5000}`).replace(/\/$/, '')}/api/google/callback`;
+export const redirectUri = () => `${(process.env.RENDER_EXTERNAL_URL || `http://localhost:${process.env.PORT || 5000}`).replace(/\/$/, '')}/api/google/callback`;
 
 function persist() {
   const blob = encrypt({ refresh: stored });
@@ -77,6 +80,10 @@ export function registerGoogleAuth(app, auth) {
   app.get('/api/google/callback', async (req, res) => {
     const { code, state, error } = req.query;
     if (error) return res.status(400).send(page(false, `Google said: ${String(error).slice(0, 80)}.`));
+    const us = userFlow && code ? userFlow.takeState(String(state)) : null;
+    if (us) {
+      try { return await userFlow.finish(code, us, res); } catch (e) { return res.status(500).send(page(false, e.message)); }
+    }
     const exp = states.get(String(state));
     states.delete(String(state));
     if (!exp || exp < Date.now() || !code) return res.status(400).send(page(false, 'This link expired or is not valid. Press Connect again on the website.'));
