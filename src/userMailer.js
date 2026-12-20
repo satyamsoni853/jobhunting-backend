@@ -62,7 +62,12 @@ export async function initUsers() {
       const ids = JSON.parse((await getKv('um_ids')) || '[]');
       for (const id of ids) {
         const blob = await getKv(`um:${id}`);
-        if (blob) users.set(id, decrypt(blob));
+        // one unreadable record (for example AUTO_API_KEY changed) must not hide the other users
+        try {
+          if (blob) users.set(id, decrypt(blob));
+        } catch {
+          console.error(`Could not read saved user ${id}`);
+        }
       }
     } else if (fs.existsSync(FILE)) {
       for (const u of decrypt(fs.readFileSync(FILE, 'utf8'))) users.set(u.id, u);
@@ -223,6 +228,8 @@ const view = (u) => ({
   body: u.body || '',
   dailyLimit: DAILY_LIMIT(),
   sentToday: usedToday(u),
+  sentTotal: (u.history || []).filter((h) => h.status === 'sent').length,
+  failedTotal: (u.history || []).filter((h) => h.status === 'failed').length,
   roles: roles(u),
   waiting: u.queue.map((j) => j.email),
   history: u.history.slice(-60).reverse(),

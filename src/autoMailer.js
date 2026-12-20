@@ -367,7 +367,7 @@ export const requireKey = (req, res, next) => {
 };
 
 // Shared by the extension endpoint and the server-side hunter. Skips invalid, already-mailed and already-queued addresses.
-export function enqueueEmails(emails, query = '', postUrl = '', postText = '', author = {}, override = null) {
+export function enqueueEmails(emails, query = '', postUrl = '', postText = '', author = {}, override = null, force = false) {
   const c = cfg();
   if (!c.enabled) return { accepted: 0, message: 'Auto-send disabled' };
   if (!c.dryRun && !c.gmailApi && (!c.user || !c.pass)) return { error: 'Sender Gmail is not connected. Open the Sender card on the website and connect it.' };
@@ -416,6 +416,7 @@ export function enqueueEmails(emails, query = '', postUrl = '', postText = '', a
       postText: text,
       company,
       override, // { subject, body } typed by the owner for this batch
+      force, // true: the owner pressed Send, so do not wait for office hours
       fit,
       role,
       person: personFromEmail(email, text),
@@ -450,10 +451,27 @@ export function queueFollowUps() {
 
 export const mailerConfig = cfg;
 
+const officeWait = (j, c) => !(j.force || !c.tzAware || inBusinessHours(j.tz));
+
+// "Send now" for everything that is waiting for office hours
+export function releaseWaiting() {
+  const c = cfg();
+  let n = 0;
+  for (const j of queue) {
+    if (!officeWait(j, c)) continue;
+    j.force = true;
+    n++;
+  }
+  persistQueue();
+  if (wake) wake();
+  work();
+  return n;
+}
+
 // What the Satyam screen shows after the login code: queue, today's count and the latest results
 export function satyamStatus() {
   const c = cfg();
-  return { queueLength: queue.length, sentToday: store.sentToday(), dailyLimit: c.dailyLimit, connected: Boolean(c.user && c.pass) || c.gmailApi || c.dryRun, recent: history.slice(0, 15) };
+  return { queueLength: queue.length, waitingForOfficeHours: queue.filter((j) => officeWait(j, c)).length, sentToday: store.sentToday(), sentTotal: store.all().filter((r) => (r.sends || []).length > 0).length, dailyLimit: c.dailyLimit, connected: Boolean(c.user && c.pass) || c.gmailApi || c.dryRun, recent: history.slice(0, 15) };
 }
 
 // A plain system mail (for example the login code). Not part of the queue, no resume, no limits.
@@ -678,6 +696,7 @@ export function registerAutoMailer(app) {
 
   // Skip the wait for the recruiter's office hours for one mail
   app.post('/api/mail/sendnow', auth, (req, res) => {
+    if (req.body?.all) return res.json({ ok: true, released: releaseWaiting() });
     const email = String((req.body || {}).email || '').trim().toLowerCase();
     const job = queue.find((j) => j.email === email);
     if (!job) return res.status(404).json({ error: 'Not in the queue any more.' });
@@ -695,6 +714,7 @@ export function registerAutoMailer(app) {
       today: todaySummary(Date.now() - 24 * 60 * 60 * 1000),
       performance: performance(),
       queueLength: queue.length,
+      waitingForOfficeHours: queue.filter((j) => officeWait(j, c)).length,
       queuedFollowUps: queue.filter((j) => j.type === 'followup').length,
       sentToday: store.sentToday(),
       dailyLimit: c.dailyLimit,
