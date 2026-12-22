@@ -8,7 +8,7 @@ import { dbEnabled, getKv, setKv, delKv } from './db.js';
 import { setUserFlow, redirectUri } from './googleAuth.js';
 import { store } from './store.js';
 import { isBlocked, isBlockedAuthor } from './blocklist.js';
-import { JOB_CATEGORIES, addCustomRole } from './searchKeywords.js';
+import { JOB_CATEGORIES, addCustomRole, queryGroups } from './searchKeywords.js';
 import { verifyEmail } from './emailCheck.js';
 import { SKILLS } from './tailor/kb.js';
 
@@ -479,7 +479,7 @@ export function registerUserMailer(app) {
   // the searches the extension should run on LinkedIn: the keywords of this user's roles
   app.get('/api/user/queries', userAuth, (req, res) => {
     const queries = [...new Set(roles(req.u).flatMap((k) => JOB_CATEGORIES[k].queries))];
-    res.json({ selected: roles(req.u), count: queries.length, queries });
+    res.json({ selected: roles(req.u), count: queries.length, queries, groups: queryGroups(roles(req.u)) });
   });
 
   // emails found by the extension: checked and queued, mailed later from this user's Gmail with their template and resume

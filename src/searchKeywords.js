@@ -304,6 +304,15 @@ export function saveSelection(categories) {
   return valid;
 }
 
+// The same queries grouped by role (each query belongs to the first role that has it), for the agent's live status
+export function queryGroups(keys) {
+  const seen = new Set();
+  return keys.filter((k) => JOB_CATEGORIES[k]).map((k) => ({
+    role: JOB_CATEGORIES[k].label,
+    queries: JOB_CATEGORIES[k].queries.filter((q) => (seen.has(q) ? false : (seen.add(q), true))),
+  })).filter((g) => g.queries.length);
+}
+
 export function selectedQueries() {
   const queries = loadSelection().flatMap((k) => JOB_CATEGORIES[k].queries);
   return [...new Set(queries)];
@@ -348,6 +357,6 @@ export function registerSearchRoutes(app, authMiddleware) {
   // Key protected: the extension fetches the queries it should search
   app.get('/api/search-queries', authMiddleware, (req, res) => {
     const queries = selectedQueries();
-    res.json({ selected: loadSelection(), count: queries.length, queries });
+    res.json({ selected: loadSelection(), count: queries.length, queries, groups: queryGroups(loadSelection()) });
   });
 }
