@@ -24,8 +24,8 @@ const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), 'data');
 const FILE = path.join(DATA_DIR, 'users.enc');
 
-const DAILY_LIMIT = () => Math.max(1, Number(process.env.USER_DAILY_LIMIT) || 30);
-const MAX_QUEUE = 100;
+const DAILY_LIMIT = () => Number(process.env.USER_DAILY_LIMIT) || Infinity; // no daily limit unless env is set
+const MAX_QUEUE = 5000;
 const MAX_RESUME = 2 * 1024 * 1024;
 const WEEK = 7 * 24 * 3600 * 1000;
 const clean = (v) => (v || '').replace(/\s+/g, '');
@@ -36,6 +36,7 @@ const users = new Map(); // id -> user
 const claims = new Map(); // one-time code -> { token, exp }
 const userStates = new Map(); // oauth state -> { returnTo, exp }
 const accessCache = new Map(); // id -> { token, exp }
+const seen = new Map(); // id -> last time the user's page talked to the server (memory only)
 const hits = new Map(); // ip -> [timestamps], tiny rate limit
 
 const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
@@ -192,7 +193,7 @@ async function tick() {
 
 // Checks every address and queues the good ones for this user. Used by the paste box and by the LinkedIn extension.
 async function enqueueFor(u, list) {
-  const found = [...new Set(list.map((e) => String(e).toLowerCase()))].slice(0, 200);
+  const found = [...new Set(list.map((e) => String(e).toLowerCase()))].slice(0, 2000);
   const skipped = [];
   let accepted = 0;
   const room = MAX_QUEUE - u.queue.length;
@@ -226,7 +227,7 @@ const view = (u) => ({
   resumeName: u.resume?.name || '',
   subject: u.subject || '',
   body: u.body || '',
-  dailyLimit: DAILY_LIMIT(),
+  dailyLimit: Number.isFinite(DAILY_LIMIT()) ? DAILY_LIMIT() : null,
   sentToday: usedToday(u),
   sentTotal: (u.history || []).filter((h) => h.status === 'sent').length,
   failedTotal: (u.history || []).filter((h) => h.status === 'failed').length,
@@ -243,6 +244,7 @@ export function registerUserMailer(app) {
     const u = h && [...users.values()].find((x) => (x.tokens || []).includes(h));
     if (!u) return res.status(401).json({ error: 'Connect your Gmail first.' });
     req.u = u;
+    seen.set(u.id, Date.now());
     next();
   };
 
@@ -308,10 +310,22 @@ export function registerUserMailer(app) {
     res.json({ token: c.token });
   });
 
+  // Public totals only (no names, no emails)
+  app.get('/api/user/stats', (req, res) => {
+    const now = Date.now();
+    const all = [...users.values()];
+    res.json({
+      usedTotal: all.length,
+      onlineNow: all.filter((u) => now - (seen.get(u.id) || 0) < 5 * 60 * 1000).length,
+      sendingNow: all.filter((u) => (u.queue || []).length > 0).length,
+      mailsSent: all.reduce((n, u) => n + (u.history || []).filter((h) => h.status === 'sent').length, 0),
+    });
+  });
+
   app.get('/api/user/me', userAuth, (req, res) => res.json(view(req.u)));
 
   app.put('/api/user/template', userAuth, (req, res) => {
-    const subject = String(req.body?.subject || '').trim().slice(0, 200);
+    const subject = String(req.body?.subject || '').trim().slice(0, 2000);
     const body = String(req.body?.body || '').slice(0, 8000);
     if (!subject || !body.trim()) return res.status(400).json({ error: 'Write a subject and a mail text.' });
     req.u.subject = subject;
