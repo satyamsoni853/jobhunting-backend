@@ -6,13 +6,13 @@ import path from 'path';
 export const PROFILE = {
   name: 'Satyam Soni',
   email: 'satyam.soni1312@gmail.com',
-  subject: 'Application for Full Stack Developer (Java, Python, React) - Satyam Soni',
+  subject: 'Application for Full Stack Developer (Next.js, NestJS, React Native) - Satyam Soni',
   body: [
     'Dear Hiring Team,',
     '',
-    'I am writing to apply for the Full Stack Developer role at your company. I am a Full Stack Developer with experience in React.js and Next.js on the frontend, and Java (Spring Boot), Python (FastAPI) and Node.js (Express.js) on the backend, along with MySQL, PostgreSQL and MongoDB.',
+    'I am writing to apply for the Full Stack Developer role at your company. I am a Full Stack Engineer with 2+ years of experience building web and mobile products, backend APIs and AI features with TypeScript, Next.js, React, React Native, NestJS and MySQL, backed by Java (Spring Boot) and Python.',
     '',
-    'Most recently I built a travel booking platform end to end, covering the Next.js frontend, REST API integration and the search and booking flows. Before that I built a job portal and social platform with real-time chat using WebSockets.',
+    'Most recently I have been building the Golden Sands real estate platform (web, Android and iOS) and an AI-powered multi-company CRM, and I run their production releases with Docker. Before that I built a travel booking platform and a job portal with real-time chat.',
     '',
     'My resume is attached. I am available to join immediately and happy to share more details or take a technical round at your convenience.',
     '',
@@ -20,6 +20,7 @@ export const PROFILE = {
     '',
     'Best regards,',
     'Satyam Soni',
+    'Portfolio: https://satyam-soni-video.vercel.app',
     'LinkedIn: https://www.linkedin.com/in/satyam-soni-833873293/',
     'GitHub: https://github.com/satyamsoni853',
   ].join('\n'),
@@ -35,6 +36,15 @@ export const subjectAtCompany = (subject, company) =>
 let generated = null;
 export async function loadResume() {
   const filename = process.env.RESUME_FILENAME || 'Satyam_Soni_Resume.pdf';
+  // Since 2026-12-22 the resume that is sent is the one built from the master data (always the current resume, one page ATS).
+  // To send an exact PDF of your own instead, set RESUME_PREFER_ENV=true together with RESUME_BASE64 (or the resume file).
+  if (process.env.RESUME_PREFER_ENV !== 'true') {
+    if (!generated) {
+      const { tailorResume, renderPdf } = await import('./tailor/index.js');
+      generated = await renderPdf(tailorResume('').content);
+    }
+    return { filename, buffer: generated };
+  }
   if (process.env.RESUME_BASE64) return { filename, buffer: Buffer.from(process.env.RESUME_BASE64.trim(), 'base64') };
   const file = process.env.RESUME_PATH || path.join(process.cwd(), 'resume', 'resume.pdf');
   if (fs.existsSync(file)) return { filename, buffer: fs.readFileSync(file) };

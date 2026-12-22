@@ -14,7 +14,7 @@ const ROLE_DEFAULTS = {
   mern: ['mongodb', 'express', 'react', 'nodejs'],
   angular: ['angular', 'typescript', 'javascript', 'react'],
   mobile: ['reactnative', 'expo', 'android', 'firebase'],
-  default: ['react', 'nextjs', 'java', 'python'],
+  default: ['typescript', 'nextjs', 'nestjs', 'reactnative'],
 };
 
 const name = (id) => SKILL_BY_ID[id].name;
@@ -94,8 +94,8 @@ export function buildContent(a, who = {}) {
 
   const opening =
     roleId === 'freelance'
-      ? `I am writing to offer my help on freelance and contract projects. I am a Full Stack Developer with hands-on experience in ${list(top)}.`
-      : `I am writing to apply for the ${a.roleLabel} role${company ? ` at ${company}` : ''}. I am a Full Stack Developer with hands-on experience in ${list(top)}.`;
+      ? `I am writing to offer my help on freelance and contract projects. I am a Full Stack Engineer with 2+ years of experience in ${list(top)}.`
+      : `I am writing to apply for the ${a.roleLabel} role${company ? ` at ${company}` : ''}. I am a Full Stack Engineer with 2+ years of experience in ${list(top)}.`;
   // Freelance posts get a short project pitch with the portfolio link, no resume and no job-application wording
   if (a.signals.freelance || roleId === 'freelance') {
     const stack = list(top);
