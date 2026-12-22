@@ -10,12 +10,15 @@ import { store } from './store.js';
 import { isBlocked, isBlockedAuthor } from './blocklist.js';
 import { JOB_CATEGORIES, addCustomRole } from './searchKeywords.js';
 import { verifyEmail } from './emailCheck.js';
+import { SKILLS } from './tailor/kb.js';
 
 // "Send from my Gmail": any visitor connects their own Gmail (gmail.send), uploads their own resume PDF, writes their own
 // subject and body, pastes recipients, and the mails leave from THEIR Gmail. Fully separate from the owner's mailer:
 // own token, own queue, own daily limit. The owner's block list, owner contacts and the 7 day rule still apply.
 // Everything per user (Gmail refresh token, resume, template) is stored encrypted, like the owner's Gmail token.
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
+const READ_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 const SEND_URL = 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
 const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';
 const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
@@ -142,24 +145,96 @@ function recentlyMailed(email) {
   return false;
 }
 
-async function sendOne(u, job) {
-  const mail = {
+async function sendOne(u, job, custom) {
+  const messageId = `<${crypto.randomBytes(12).toString('hex')}@${u.email.split('@')[1] || 'mail.gmail.com'}>`;
+  const mail = custom || {
     from: `"${u.email.split('@')[0]}" <${u.email}>`,
     to: job.email,
-    subject: fill(u.subject, job.email),
-    text: fill(u.body, job.email),
-    attachments: u.resume ? [{ filename: u.resume.name, content: Buffer.from(u.resume.b64, 'base64'), contentType: 'application/pdf' }] : [],
+    subject: job.followUp ? `Re: ${job.subject}` : fill(u.subject, job.email),
+    text: job.followUp ? fill(u.follow?.body || DEFAULT_FOLLOW, job.email) : fill(u.body, job.email),
+    messageId,
+    ...(job.followUp ? { inReplyTo: job.messageId, references: job.messageId } : {}),
+    attachments: !job.followUp && u.resume ? [{ filename: u.resume.name, content: Buffer.from(u.resume.b64, 'base64'), contentType: 'application/pdf' }] : [],
   };
-  if (process.env.MAIL_DRY_RUN === 'true') return;
+  if (process.env.MAIL_DRY_RUN === 'true') return { messageId, threadId: `dry-${messageId}` };
   const raw = await new Promise((resolve, reject) => new MailComposer(mail).compile().build((e, buf) => (e ? reject(e) : resolve(buf))));
   const res = await fetch(SEND_URL, {
     method: 'POST',
     headers: { Authorization: `Bearer ${await accessToken(u)}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ raw: raw.toString('base64url') }),
+    body: JSON.stringify({ raw: raw.toString('base64url'), ...(job.followUp && job.threadId ? { threadId: job.threadId } : {}) }),
     signal: AbortSignal.timeout(30000),
   });
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`Gmail: ${j.error?.message || `status ${res.status}`}`);
+  return { messageId, threadId: j.threadId || '' };
+}
+
+const DEFAULT_FOLLOW = 'Hi {{company}} team,\n\nJust following up on my earlier mail in case it got buried. I would be glad to share more details or a quick call if you are still looking.\n\nThank you for your time.';
+
+// hour of day (0-23) in the user's own time zone (tz = minutes east of UTC, sent by their browser)
+const localHour = (u, now = Date.now()) => new Date(now + (Number(u.window?.tz) || 0) * 60000).getUTCHours();
+const localDay = (u, now = Date.now()) => new Date(now + (Number(u.window?.tz) || 0) * 60000).toISOString().slice(0, 10);
+function inWindow(u, now = Date.now()) {
+  const w = u.window;
+  if (!w?.on) return true;
+  const h = localHour(u, now);
+  return w.from <= w.to ? h >= w.from && h < w.to : h >= w.from || h < w.to;
+}
+
+// ---- replies (only for users who allowed read access: we look at the threads of mails WE sent, nothing else) ----
+async function checkReplies(u) {
+  if (!u.canRead || !u.refresh) return;
+  const now = Date.now();
+  if (now - (u.lastCheck || 0) < 20 * 60 * 1000) return;
+  u.lastCheck = now;
+  const open = (u.history || []).filter((h) => h.status === 'sent' && h.threadId && !h.threadId.startsWith('dry-') && !h.replied && !h.bounced && now - Date.parse(h.at) < 30 * 86400000).slice(-60);
+  let changed = false;
+  for (const h of open) {
+    try {
+      const r = await fetch(`${API}/threads/${h.threadId}?format=metadata&metadataHeaders=From`, { headers: { Authorization: `Bearer ${await accessToken(u)}` }, signal: AbortSignal.timeout(20000) });
+      if (r.status === 401 || r.status === 403) { u.canRead = false; changed = true; break; }
+      if (!r.ok) continue;
+      const t = await r.json();
+      for (const m of (t.messages || []).slice(1)) {
+        const from = (m.payload?.headers || []).find((x) => /^from$/i.test(x.name))?.value || '';
+        if (/mailer-daemon|postmaster/i.test(from)) { h.bounced = new Date().toISOString(); changed = true; break; }
+        if (!from.toLowerCase().includes(u.email)) { h.replied = new Date().toISOString(); changed = true; break; }
+      }
+    } catch { /* try again next round */ }
+  }
+  if (changed || open.length) persist(u);
+}
+
+// one follow-up per mail, only when replies can be read (so nobody who answered gets nagged)
+function queueFollowUps(u) {
+  if (!u.follow?.on || !u.canRead) return;
+  const now = Date.now();
+  if (now - (u.lastCheck || 0) > 6 * 3600 * 1000) return; // replies must have been checked recently
+  const days = Math.max(7, Number(u.follow.days) || 7);
+  for (const h of u.history || []) {
+    if (h.status !== 'sent' || h.kind === 'followup' || h.followedUp || h.replied || h.bounced || !h.threadId || h.threadId.startsWith('dry-')) continue;
+    const age = now - Date.parse(h.at);
+    if (age < days * 86400000 || age > 30 * 86400000) continue;
+    h.followedUp = true;
+    u.queue.push({ email: h.email, followUp: true, threadId: h.threadId, messageId: h.messageId, subject: h.subject || fill(u.subject, h.email) });
+  }
+}
+
+async function dailyReport(u) {
+  if (!u.report || !u.refresh) return;
+  const now = Date.now();
+  if (localHour(u, now) < 9 || u.lastReport === localDay(u, now)) return;
+  u.lastReport = localDay(u, now);
+  const cut = now - 86400000;
+  const day = (u.history || []).filter((h) => Date.parse(h.at) > cut);
+  const sent = day.filter((h) => h.status === 'sent').length;
+  const failed = day.filter((h) => h.status === 'failed').length;
+  const replies = (u.history || []).filter((h) => h.replied && Date.parse(h.replied) > cut).length;
+  const bounces = (u.history || []).filter((h) => h.bounced && Date.parse(h.bounced) > cut).length;
+  persist(u);
+  if (!sent && !failed && !replies && !u.queue.length) return;
+  const text = `Your Job Hunter report for the last 24 hours\n\nMails sent: ${sent}\nFailed: ${failed}\nReplies: ${u.canRead ? replies : 'reply tracking is off'}\nBounced: ${u.canRead ? bounces : 'reply tracking is off'}\nStill waiting in your queue: ${u.queue.length}\n\nTurn this report off any time on the site.`;
+  await sendOne(u, {}, { from: `"Job Hunter" <${u.email}>`, to: u.email, subject: 'Your Job Hunter daily report', text }).catch(() => {});
 }
 
 let working = false;
@@ -169,14 +244,22 @@ async function tick() {
   try {
     const now = Date.now();
     for (const u of users.values()) {
+      try {
+        await checkReplies(u);
+        queueFollowUps(u);
+        await dailyReport(u);
+      } catch (e) {
+        console.error('user extras:', e.message);
+      }
       if (!u.queue?.length || now < (u.nextAt || 0)) continue;
       if (usedToday(u) >= DAILY_LIMIT()) continue;
+      if (!inWindow(u, now)) continue;
       const job = u.queue.shift();
       u.nextAt = now + (30 + Math.random() * 30) * 1000; // 30-60 s between mails
-      const rec = { email: job.email, at: new Date().toISOString() };
+      const rec = { email: job.email, at: new Date().toISOString(), ...(job.followUp ? { kind: 'followup' } : {}) };
       try {
-        await sendOne(u, job);
-        u.history.push({ ...rec, status: 'sent' });
+        const ids = await sendOne(u, job);
+        u.history.push({ ...rec, status: 'sent', ...ids, subject: job.followUp ? job.subject : fill(u.subject, job.email) });
         u.sentDates.push(rec.at);
       } catch (e) {
         u.history.push({ ...rec, status: 'failed', error: String(e.message).slice(0, 160) });
@@ -231,8 +314,17 @@ const view = (u) => ({
   sentToday: usedToday(u),
   sentTotal: (u.history || []).filter((h) => h.status === 'sent').length,
   failedTotal: (u.history || []).filter((h) => h.status === 'failed').length,
+  repliedTotal: (u.history || []).filter((h) => h.replied).length,
+  bouncedTotal: (u.history || []).filter((h) => h.bounced).length,
+  followupsTotal: (u.history || []).filter((h) => h.kind === 'followup' && h.status === 'sent').length,
+  canRead: Boolean(u.canRead),
+  follow: { on: Boolean(u.follow?.on), days: Math.max(7, Number(u.follow?.days) || 7), body: u.follow?.body || '' },
+  window: { on: Boolean(u.window?.on), from: u.window?.from ?? 9, to: u.window?.to ?? 18 },
+  report: Boolean(u.report),
+  inWindow: inWindow(u),
+  resumeText: u.resumeText || '',
   roles: roles(u),
-  waiting: u.queue.map((j) => j.email),
+  waiting: u.queue.map((j) => (j.followUp ? `${j.email} (follow-up)` : j.email)),
   history: u.history.slice(-60).reverse(),
 });
 
@@ -274,6 +366,7 @@ export function registerUserMailer(app) {
         u = { id: crypto.randomBytes(8).toString('hex'), email, refresh: '', resume: null, subject: '', body: '', queue: [], history: [], sentDates: [], tokens: [], nextAt: 0 };
         users.set(u.id, u);
       }
+      u.canRead = String(j.scope || '').includes('gmail.readonly');
       if (j.refresh_token) u.refresh = j.refresh_token;
       if (!u.refresh) return fail('Google did not return a long-lived login. Remove the app at myaccount.google.com/permissions and connect again.');
       accessCache.delete(u.id);
@@ -297,7 +390,7 @@ export function registerUserMailer(app) {
     for (const [k, v] of userStates) if (v.exp < now) userStates.delete(k);
     const state = crypto.randomBytes(16).toString('hex');
     userStates.set(state, { returnTo: `${origin}/`, exp: now + 10 * 60 * 1000 });
-    const url = `${AUTH_URL}?${new URLSearchParams({ client_id: id, redirect_uri: redirectUri(), response_type: 'code', scope: SCOPE, access_type: 'offline', prompt: 'consent', state })}`;
+    const url = `${AUTH_URL}?${new URLSearchParams({ client_id: id, redirect_uri: redirectUri(), response_type: 'code', scope: req.body?.replies ? `${SCOPE} ${READ_SCOPE}` : SCOPE, access_type: 'offline', prompt: 'consent', state })}`;
     res.json({ url });
   });
 
@@ -399,8 +492,39 @@ export function registerUserMailer(app) {
     res.json({ accepted: r.accepted, skipped: r.skipped.length, queueLength: u.queue.length });
   });
 
+  // follow-up, send window, daily report
+  app.put('/api/user/settings', userAuth, (req, res) => {
+    const b = req.body || {};
+    const u = req.u;
+    const hour = (v, d) => { const n = Math.floor(Number(v)); return n >= 0 && n <= 23 ? n : d; };
+    if (b.follow) u.follow = { on: Boolean(b.follow.on), days: Math.min(30, Math.max(7, Math.floor(Number(b.follow.days)) || 7)), body: String(b.follow.body || '').slice(0, 4000) };
+    if (b.window) u.window = { on: Boolean(b.window.on), from: hour(b.window.from, 9), to: hour(b.window.to, 18), tz: Math.max(-720, Math.min(840, Math.round(Number(b.window.tz) || 0))) };
+    if (b.report !== undefined) {
+      u.report = Boolean(b.report);
+      if (u.report && !u.window?.tz && b.tz !== undefined) u.window = { ...(u.window || { on: false, from: 9, to: 18 }), tz: Math.max(-720, Math.min(840, Math.round(Number(b.tz) || 0))) };
+    }
+    persist(u);
+    res.json(view(u));
+  });
+
+  // Resume match: which skills a job post asks for, and which of them the resume text already shows (rules only, no AI)
+  app.post('/api/user/match', userAuth, (req, res) => {
+    const post = String(req.body?.post || '').slice(0, 12000);
+    const resume = String(req.body?.resume || '').slice(0, 20000);
+    if (post.trim().length < 30) return res.status(400).json({ error: 'Paste the job post first.' });
+    if (resume.trim().length < 30) return res.status(400).json({ error: 'Paste your resume text first.' });
+    if (req.body?.save) { req.u.resumeText = resume; persist(req.u); }
+    const asked = SKILLS.filter((k) => k.re.test(post));
+    const has = (k) => new RegExp(k.re.source, k.re.flags.replace('g', '')).test(resume);
+    const matched = asked.filter(has).map((k) => k.name);
+    const missing = asked.filter((k) => !has(k)).map((k) => k.name);
+    const score = asked.length ? Math.round((matched.length / asked.length) * 100) : 0;
+    const years = (post.match(/(\d{1,2})\s*\+?\s*(?:years?|yrs?)/i) || [])[1] || null;
+    res.json({ score, matched, missing, years, tip: missing.length ? `Add these only if you really know them: ${missing.slice(0, 8).join(', ')}. Put the matched ones near the top of your resume.` : asked.length ? 'Your resume already shows every skill this post asks for.' : 'No known skills found in this post.' });
+  });
+
   app.post('/api/user/cancel', userAuth, (req, res) => {
-    const one = String(req.body?.email || '').toLowerCase();
+    const one = String(req.body?.email || '').toLowerCase().replace(/ \(follow-up\)$/, '');
     req.u.queue = one ? req.u.queue.filter((j) => j.email !== one) : [];
     persist(req.u);
     res.json(view(req.u));
