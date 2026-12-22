@@ -10,6 +10,7 @@ import { store } from './store.js';
 import { isBlocked, isBlockedAuthor } from './blocklist.js';
 import { JOB_CATEGORIES, addCustomRole, queryGroups } from './searchKeywords.js';
 import { verifyEmail } from './emailCheck.js';
+import { judgePost } from './roleFilter.js';
 import { SKILLS } from './tailor/kb.js';
 
 // "Send from my Gmail": any visitor connects their own Gmail (gmail.send), uploads their own resume PDF, writes their own
@@ -275,14 +276,17 @@ async function tick() {
 }
 
 // Checks every address and queues the good ones for this user. Used by the paste box and by the LinkedIn extension.
-async function enqueueFor(u, list) {
+async function enqueueFor(u, list, postText = '') {
   const found = [...new Set(list.map((e) => String(e).toLowerCase()))].slice(0, 2000);
   const skipped = [];
   let accepted = 0;
   const room = MAX_QUEUE - u.queue.length;
+  // a post found by the LinkedIn agent must really hire for one of THIS user's selected roles
+  const fit = postText ? judgePost(postText, roles(u)) : { ok: true };
   for (const email of found) {
     let why = '';
     if (!EMAIL_ONE.test(email) || email.length > 120) why = 'not an email';
+    else if (!fit.ok) why = fit.why;
     else if (email === u.email) why = 'your own address';
     else if (accepted >= room) why = 'queue full';
     else if (u.queue.some((j) => j.email === email)) why = 'already waiting';
@@ -488,7 +492,7 @@ export function registerUserMailer(app) {
     if (!u.subject || !u.body) return res.status(400).json({ error: 'Save your subject and mail text on the site first.', accepted: 0 });
     if (isBlockedAuthor(req.body?.author || {})) return res.json({ accepted: 0, reason: 'blocked author' });
     const list = (Array.isArray(req.body?.emails) ? req.body.emails : []).slice(0, 20);
-    const r = await enqueueFor(u, list.map(String));
+    const r = await enqueueFor(u, list.map(String), String(req.body?.postText || '').slice(0, 6000));
     res.json({ accepted: r.accepted, skipped: r.skipped.length, queueLength: u.queue.length });
   });
 

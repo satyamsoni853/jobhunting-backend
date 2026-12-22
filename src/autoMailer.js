@@ -11,6 +11,8 @@ import { dbEnabled, getKv, setKv, loadLeads, saveLead } from './db.js';
 import { gmailApiConfigured, gmailApiTransport } from './gmailApi.js';
 import { googleConnectedAt } from './googleAuth.js';
 import { verifyEmail } from './emailCheck.js';
+import { judgePost } from './roleFilter.js';
+import { loadSelection } from './searchKeywords.js';
 import { companyFromPost, personFromEmail, greeting, timezoneFromPost, inBusinessHours } from './company.js';
 import { dueForFollowUp, followUpContent, followUpDays, maxFollowUps, followUpsEnabled } from './followup.js';
 
@@ -389,6 +391,17 @@ export function enqueueEmails(emails, query = '', postUrl = '', postText = '', a
       track(email, { status: cancelled.has(email) ? 'cancelled' : 'blocked', query, postUrl });
       blocked++;
       continue;
+    }
+    // A LinkedIn post must really hire for one of the roles chosen on the site (Frontend selected: no Data Analyst post)
+    if (text && !force && !override && /linkedin\.com/i.test(postUrl || '')) {
+      const j = judgePost(text, loadSelection());
+      if (!j.ok) {
+        const reason = `role: ${j.why}`;
+        const prev = leads.get(email);
+        if (!(prev && prev.status === 'skipped' && prev.reason === reason)) note({ email, status: 'skipped', reason, query, postUrl });
+        track(email, { status: 'skipped', reason, query, postUrl });
+        continue;
+      }
     }
     // The fit is judged now, so the list on the website only shows mails that will really be sent
     let fit = null;
