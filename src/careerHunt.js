@@ -8,9 +8,11 @@ import { HIRING_BOX } from './boardLeads.js';
 import { GROUP_NAME_RE } from './blocklist.js';
 
 // Company career pages (list from the public remoteintech/remote-jobs project). Each hunt reads the next batch.
-// A mail goes out only when the page shows a fitting developer opening AND the company published a hiring address.
+// A mail goes out only to a hiring address the company itself published (careers@, jobs@, hr@...), and only when
+// the page shows a developer opening or the company's listed tech matches the resume.
 // An opening without an address goes to the "Reach out by hand" list. Pages that block bots are simply skipped.
-const PER_RUN = () => Number(process.env.CAREER_PER_RUN) || 60;
+const PER_RUN = () => Number(process.env.CAREER_PER_RUN) || 160;
+const MY_TECH = /^(javascript|typescript|react|reactnative|react-native|nextjs|node|nodejs|java|python)$/i;
 const COMPANIES = JSON.parse(fs.readFileSync(new URL('./careerCompanies.json', import.meta.url), 'utf8'));
 const ROLE_RE = /\b(?:front[- ]?end|back[- ]?end|full[- ]?stack|software|web|react(?:\.?js)?|node(?:\.?js)?|javascript|typescript|mern)\s+(?:developer|engineer)\b/gi;
 const SENIOR_RE = /(senior|sr\.?|lead|staff|principal|head of|director)[\s,/-]*$/i;
@@ -34,11 +36,13 @@ export async function checkCompany(c) {
   const html = await fetchText(url);
   const text = htmlToText(html);
   const role = openRole(text);
-  if (!role || GROUP_NAME_RE.test(`${c.name} ${text}`)) return null;
+  const tech = (c.tech || []).filter((t) => MY_TECH.test(t));
+  if ((!role && !tech.length) || GROUP_NAME_RE.test(`${c.name} ${text}`)) return null;
   const own = domain(safeUrl(c.site) || url);
   let emails = [...new Set([...(text.match(EMAIL_RE) || [])].map((e) => e.toLowerCase()))].filter((e) => HIRING_BOX.test(e) && e.split('@')[1].endsWith(own));
   if (!emails.length && safeUrl(c.site)) emails = (await siteEmails(new URL(c.site).origin)).filter((e) => HIRING_BOX.test(e));
-  return { url, role, email: emails[0] || '' };
+  if (!role && !emails.length) return null;
+  return { url, role, tech, email: emails[0] || '' };
 }
 
 export async function huntCareers(state) {
@@ -51,15 +55,17 @@ export async function huntCareers(state) {
   let openings = 0;
   let queued = 0;
   const deadline = Date.now() + 8 * 60 * 1000;
-  for (let i = 0; i < batch.length && Date.now() < deadline; i += 4) {
+  for (let i = 0; i < batch.length && Date.now() < deadline; i += 6) {
     await Promise.all(
-      batch.slice(i, i + 4).map(async (c) => {
+      batch.slice(i, i + 6).map(async (c) => {
         try {
           state.scanned++;
           const found = await checkCompany(c);
           if (!found) return;
-          openings++;
-          const text = `${c.name} is hiring a ${found.role.title}. Remote company. ${found.role.around}`;
+          if (found.role) openings++;
+          const text = found.role
+            ? `${c.name} is hiring a ${found.role.title}. Remote company. ${found.role.around}`
+            : `${c.name} is a remote company that takes applications by email. Full stack developer. Tech: ${found.tech.join(', ')}.`;
           if (!found.email) {
             if (addManual({ url: found.url, source: 'Career page', text: `${c.name}: ${found.role.title}` })) state.manual = (state.manual || 0) + 1;
             return;
