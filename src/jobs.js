@@ -317,3 +317,16 @@ export function registerJobs(app) {
     }
   });
 }
+
+// Full text of the developer jobs that fit, for the mail side (boardLeads.js). Freelancer.com is bid on by hand.
+export async function hiringJobs(categories = []) {
+  const results = await Promise.allSettled(SOURCES.filter((s) => s !== freelancerCom).map((s) => s()));
+  const seen = new Set();
+  return results
+    .flatMap((r) => (r.status === 'fulfilled' ? r.value : []))
+    .filter((j) => j.url && j.title && !seen.has(j.url) && seen.add(j.url))
+    .filter((j) => {
+      const s = score(j);
+      return s.fit >= minFit() && (!categories.length || matchesCategories(s, categories));
+    });
+}

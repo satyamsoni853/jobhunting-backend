@@ -265,7 +265,7 @@ async function sendFollowUp(job, c) {
 // Where a lead came from, as shown in the summary
 function sourceLabel(l) {
   if (/linkedin\.com/i.test(l.postUrl || '')) return 'LinkedIn';
-  const m = String(l.query || '').match(/^(HN [\w ]+|HN comments|Mastodon|DEV\.to|GitHub|Web search|Agency outreach|Satyam send)/);
+  const m = String(l.query || '').match(/^(HN [\w ]+|HN comments|Mastodon|DEV\.to|GitHub|Web search|Agency outreach|Satyam send|Job board)/);
   return m ? m[1] : 'Other';
 }
 

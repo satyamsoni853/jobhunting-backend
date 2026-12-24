@@ -3,6 +3,7 @@ import { loadSelection, customRegex } from './searchKeywords.js';
 import { GROUP_NAME_RE } from './blocklist.js';
 import { huntWeb, emailsForPost, huntAgencies } from './webLeads.js';
 import { offerLeads } from './userMailer.js';
+import { huntBoards } from './boardLeads.js';
 
 // Server-side lead hunter. Source: the monthly Hacker News "Who is hiring?" thread (public Algolia API),
 // where recruiters post an email to apply to. Job boards like RemoteOK/WWR only give apply links, no emails.
@@ -105,6 +106,12 @@ async function runHunt() {
   } catch (e) {
     console.error('Web hunt failed:', e.message);
     if (!found) throw e;
+  }
+  // companies hiring on job boards: only addresses they published
+  try {
+    await huntBoards(state);
+  } catch (e) {
+    console.error('Job board hunt failed:', e.message);
   }
   if (!found && !state.matched) throw new Error('No Hacker News hiring thread found and the web search found nothing');
 }
