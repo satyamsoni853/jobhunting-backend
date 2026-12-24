@@ -11,6 +11,8 @@ import { isBlocked, isBlockedAuthor } from './blocklist.js';
 import { JOB_CATEGORIES, addCustomRole, queryGroups } from './searchKeywords.js';
 import { verifyEmail } from './emailCheck.js';
 import { judgePost } from './roleFilter.js';
+import { ownerHas, setOtherSenders } from './autoMailer.js';
+import { mentionsGroup } from './blocklist.js';
 import { SKILLS } from './tailor/kb.js';
 
 // "Send from my Gmail": any visitor connects their own Gmail (gmail.send), uploads their own resume PDF, writes their own
@@ -146,6 +148,9 @@ function recentlyMailed(email) {
   return false;
 }
 
+// history keeps only the last 300 entries, so every address ever mailed is also kept in sentTo
+const mailedBefore = (u, email) => (u.sentTo || []).includes(email) || (u.history || []).some((h) => h.email === email && h.status === 'sent');
+
 async function sendOne(u, job, custom) {
   const messageId = `<${crypto.randomBytes(12).toString('hex')}@${u.email.split('@')[1] || 'mail.gmail.com'}>`;
   const mail = custom || {
@@ -256,12 +261,16 @@ async function tick() {
       if (usedToday(u) >= DAILY_LIMIT()) continue;
       if (!inWindow(u, now)) continue;
       const job = u.queue.shift();
+      // an auto find the owner has taken in the meantime is dropped
+      if (!job.followUp && (mailedBefore(u, job.email) || (job.auto && ownerHas(job.email)))) { persist(u); continue; }
       u.nextAt = now + (30 + Math.random() * 30) * 1000; // 30-60 s between mails
-      const rec = { email: job.email, at: new Date().toISOString(), ...(job.followUp ? { kind: 'followup' } : {}) };
+      const rec = { email: job.email, at: new Date().toISOString(), ...(job.followUp ? { kind: 'followup' } : {}), ...(job.site ? { site: job.site } : {}) };
       try {
         const ids = await sendOne(u, job);
         u.history.push({ ...rec, status: 'sent', ...ids, subject: job.followUp ? job.subject : fill(u.subject, job.email) });
         u.sentDates.push(rec.at);
+        if (job.auto) u.autoSent = [...(u.autoSent || []), job.email].slice(-2000);
+        u.sentTo = [...new Set([...(u.sentTo || []), ...u.history.filter((h) => h.status === 'sent').map((h) => h.email)])];
       } catch (e) {
         u.history.push({ ...rec, status: 'failed', error: String(e.message).slice(0, 160) });
         if (e.fatal) u.queue = []; // token revoked: stop, user must connect again
@@ -276,7 +285,7 @@ async function tick() {
 }
 
 // Checks every address and queues the good ones for this user. Used by the paste box and by the LinkedIn extension.
-async function enqueueFor(u, list, postText = '') {
+async function enqueueFor(u, list, postText = '', site = 'Pasted by you', auto = '') {
   const found = [...new Set(list.map((e) => String(e).toLowerCase()))].slice(0, 2000);
   const skipped = [];
   let accepted = 0;
@@ -291,14 +300,16 @@ async function enqueueFor(u, list, postText = '') {
     else if (accepted >= room) why = 'queue full';
     else if (u.queue.some((j) => j.email === email)) why = 'already waiting';
     else if (isBlocked(email)) why = 'not allowed';
-    else if (store.has(email) || recentlyMailed(email) || (u.history || []).some((h) => h.email === email && h.status === 'sent')) why = 'already mailed recently';
+    else if (store.has(email) || recentlyMailed(email) || mailedBefore(u, email)) why = 'already mailed';
     else {
       const v = await verifyEmail(email);
       if (!v.ok) why = v.reason;
     }
+    // checked again: the same address can arrive twice while the first one is still being verified
+    if (!why && u.queue.some((j) => j.email === email)) why = 'already waiting';
     if (why) skipped.push({ email, reason: why });
     else {
-      u.queue.push({ email });
+      u.queue.push({ email, site, ...(auto ? { auto } : {}) });
       accepted++;
     }
   }
@@ -308,7 +319,54 @@ async function enqueueFor(u, list, postText = '') {
 
 const roles = (u) => (u.roles || []).filter((k) => JOB_CATEGORIES[k]);
 
+// ---- finds of the server's own hunt, for visitors who switched it on (off by default) ----
+// 'web': hiring posts, only if they fit the user's own roles. 'agency': companies that posted nothing, a few per day.
+const AGENCY_PER_USER = () => Number(process.env.AGENCY_PER_USER) || 10;
+const autoToday = (u, kind) => (u.autoDay?.date === todayKey() ? u.autoDay[kind] || 0 : 0);
+const wants = (u, kind) => Boolean(u.auto?.[kind] && u.refresh && u.subject && u.body) && (kind === 'agency' ? autoToday(u, kind) < AGENCY_PER_USER() : roles(u).length > 0);
+export const usersWant = (kind) => [...users.values()].some((u) => wants(u, kind));
+const autoTaken = (email) => [...users.values()].some((u) => (u.autoSent || []).includes(email) || u.queue.some((j) => j.auto && j.email === email));
+
+// One address goes to one user only, and never to one the owner has mailed or queued
+export async function offerLeads(kind, emails, { text = '', url = '' } = {}) {
+  if (mentionsGroup(text)) return 0;
+  if (kind === 'web' && text.trim().length < 60) return 0; // too short to judge the role: never mailed on a guess
+  let given = 0;
+  for (const raw of emails) {
+    const email = String(raw).toLowerCase();
+    if (ownerHas(email) || autoTaken(email) || [...users.values()].some((u) => u.queue.some((j) => j.email === email))) continue;
+    // whoever got the fewest today is asked first
+    for (const u of [...users.values()].filter((x) => wants(x, kind)).sort((a, b) => autoToday(a, kind) - autoToday(b, kind))) {
+      const r = await enqueueFor(u, [email], kind === 'web' ? text : '', kind === 'agency' ? 'Company websites' : siteOf(url), kind);
+      if (!r.accepted) continue;
+      u.autoDay = { ...(u.autoDay?.date === todayKey() ? u.autoDay : { date: todayKey() }), [kind]: autoToday(u, kind) + 1 };
+      persist(u);
+      given++;
+      break;
+    }
+  }
+  return given;
+}
+
+// which website the address came from; history holds the last 300 mails
+const siteOf = (url) => {
+  try {
+    const h = new URL(url).hostname.replace(/^www\./, '');
+    return h.endsWith('linkedin.com') ? 'LinkedIn' : h;
+  } catch {
+    return 'LinkedIn';
+  }
+};
+function bySite(u) {
+  const out = {};
+  const row = (name) => (out[name || 'Earlier mails'] ||= { sent: 0, queued: 0, failed: 0 });
+  for (const h of u.history || []) if (h.status === 'sent' || h.status === 'failed') row(h.site)[h.status]++;
+  for (const j of u.queue || []) if (!j.followUp) row(j.site).queued++;
+  return out;
+}
+
 const view = (u) => ({
+  bySite: bySite(u),
   email: u.email,
   hasResume: Boolean(u.resume),
   resumeName: u.resume?.name || '',
@@ -325,6 +383,7 @@ const view = (u) => ({
   follow: { on: Boolean(u.follow?.on), days: Math.max(7, Number(u.follow?.days) || 7), body: u.follow?.body || '' },
   window: { on: Boolean(u.window?.on), from: u.window?.from ?? 9, to: u.window?.to ?? 18 },
   report: Boolean(u.report),
+  auto: { web: Boolean(u.auto?.web), agency: Boolean(u.auto?.agency) },
   inWindow: inWindow(u),
   resumeText: u.resumeText || '',
   roles: roles(u),
@@ -334,6 +393,7 @@ const view = (u) => ({
 
 // ---------- routes ----------
 export function registerUserMailer(app) {
+  setOtherSenders(autoTaken);
   const userAuth = (req, res, next) => {
     const t = String(req.header('X-User-Token') || '');
     const h = t ? sha(t) : '';
@@ -492,7 +552,7 @@ export function registerUserMailer(app) {
     if (!u.subject || !u.body) return res.status(400).json({ error: 'Save your subject and mail text on the site first.', accepted: 0 });
     if (isBlockedAuthor(req.body?.author || {})) return res.json({ accepted: 0, reason: 'blocked author' });
     const list = (Array.isArray(req.body?.emails) ? req.body.emails : []).slice(0, 20);
-    const r = await enqueueFor(u, list.map(String), String(req.body?.postText || '').slice(0, 6000));
+    const r = await enqueueFor(u, list.map(String), String(req.body?.postText || '').slice(0, 6000), siteOf(req.body?.postUrl));
     res.json({ accepted: r.accepted, skipped: r.skipped.length, queueLength: u.queue.length });
   });
 
@@ -503,6 +563,7 @@ export function registerUserMailer(app) {
     const hour = (v, d) => { const n = Math.floor(Number(v)); return n >= 0 && n <= 23 ? n : d; };
     if (b.follow) u.follow = { on: Boolean(b.follow.on), days: Math.min(30, Math.max(7, Math.floor(Number(b.follow.days)) || 7)), body: String(b.follow.body || '').slice(0, 4000) };
     if (b.window) u.window = { on: Boolean(b.window.on), from: hour(b.window.from, 9), to: hour(b.window.to, 18), tz: Math.max(-720, Math.min(840, Math.round(Number(b.window.tz) || 0))) };
+    if (b.auto) u.auto = { web: Boolean(b.auto.web), agency: Boolean(b.auto.agency) };
     if (b.report !== undefined) {
       u.report = Boolean(b.report);
       if (u.report && !u.window?.tz && b.tz !== undefined) u.window = { ...(u.window || { on: false, from: 9, to: 18 }), tz: Math.max(-720, Math.min(840, Math.round(Number(b.tz) || 0))) };

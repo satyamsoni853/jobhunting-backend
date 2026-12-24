@@ -2,6 +2,7 @@ import { enqueueEmails } from './autoMailer.js';
 import { loadSelection, customRegex } from './searchKeywords.js';
 import { GROUP_NAME_RE } from './blocklist.js';
 import { huntWeb, emailsForPost, huntAgencies } from './webLeads.js';
+import { offerLeads } from './userMailer.js';
 
 // Server-side lead hunter. Source: the monthly Hacker News "Who is hiring?" thread (public Algolia API),
 // where recruiters post an email to apply to. Job boards like RemoteOK/WWR only give apply links, no emails.
@@ -94,6 +95,7 @@ async function runHunt() {
       const result = enqueueEmails(emails, src.label, `https://news.ycombinator.com/item?id=${post.id}`, text);
       if (result.error) throw new Error(result.error);
       state.queued += result.accepted || 0;
+      await offerLeads('web', emails, { text, url: `https://news.ycombinator.com/item?id=${post.id}` });
     }
   }
   // Fresh public pages and posts with an email (Google/DuckDuckGo search, Reddit). A failure here never hides the HN result.

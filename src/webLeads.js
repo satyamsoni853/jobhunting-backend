@@ -1,3 +1,4 @@
+import { offerLeads, usersWant } from './userMailer.js';
 import { enqueueEmails } from './autoMailer.js';
 import { selectedQueries, JOB_CATEGORIES } from './searchKeywords.js';
 import { GROUP_NAME_RE } from './blocklist.js';
@@ -246,11 +247,11 @@ export function offerManual(url, source, text, state) {
   if (fit >= minFit() && addManual({ url, source, text })) state.manual = (state.manual || 0) + 1;
 }
 
-// Emails of a post, else of the company website (max 12 website lookups per run), else the manual list
+// Emails of a post, else of the company website (max 100 website lookups per run), else the manual list
 export async function emailsForPost(text, url, source, state) {
   const direct = pickEmails(text);
   if (direct.length) return direct;
-  if ((state.siteLookups || 0) < 12 && companySite(text) && tailorResume(text).analysis.fit >= minFit()) {
+  if ((state.siteLookups || 0) < 100 && companySite(text) && tailorResume(text).analysis.fit >= minFit()) {
     state.siteLookups = (state.siteLookups || 0) + 1;
     const viaSite = await siteEmails(text);
     if (viaSite.length) return viaSite;
@@ -272,7 +273,7 @@ const AGENCY_QUERIES = [
 let agencyDay = '';
 
 // The owner's focus: UAE, Canada, Japan (plus Qatar and Saudi Arabia). Other countries are left out on purpose.
-const AGENCY_CITIES = ['Dubai', 'Abu Dhabi', 'Sharjah', 'Toronto', 'Vancouver', 'Calgary', 'Montreal', 'Ottawa', 'Tokyo', 'Osaka', 'Yokohama', 'Doha', 'Riyadh'];
+const AGENCY_CITIES = ['Dubai', 'Abu Dhabi', 'Sharjah', 'Toronto', 'Vancouver', 'Calgary', 'Montreal', 'Ottawa', 'Tokyo', 'Osaka', 'Yokohama', 'Doha', 'Riyadh', 'Kuwait City', 'Singapore', 'Sydney', 'Melbourne', 'London', 'Berlin', 'Amsterdam'];
 const AGENCY_NAME = /web|software|digital|tech|\bapp|\bit\b|solutions|systems|studio|agency|labs|dev|cloud|data|media|design|creative|interactive|infotech/i;
 const CONSUMER_MAIL = /@(gmail|yahoo|hotmail|outlook|live|icloud|rogers|bell|shaw|telus|aol|proton|protonmail)\./i;
 const OSM_UA = 'jobhunting-bot (personal freelance outreach; github.com/satyamsoni853)';
@@ -344,7 +345,7 @@ export async function huntAgencies(state) {
   if (process.env.AGENCY_OUTREACH === 'false') return;
   const day = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
   if (day === agencyDay) return;
-  const cap = Number(process.env.AGENCY_PER_DAY) || 10;
+  const cap = Number(process.env.AGENCY_PER_DAY) || 25;
   const cities = [...AGENCY_CITIES].sort(() => Math.random() - 0.5);
   const candidates = [];
 
@@ -394,17 +395,21 @@ export async function huntAgencies(state) {
   let looked = 0;
   const agencyDeadline = Date.now() + 6 * 60 * 1000;
   for (const c of candidates) {
-    if (queued >= cap || Date.now() > agencyDeadline) break;
+    // past the owner's cap the search goes on only while a visitor still wants agency leads
+    if ((queued >= cap && !usersWant('agency')) || Date.now() > agencyDeadline) break;
     try {
       const emails = c.emails || (c.origin ? await siteEmails(c.origin) : []);
       looked++;
       if (!emails.length) continue;
       state.scanned++;
       state.matched++;
-      const r = enqueueEmails(emails.slice(0, 1), `Agency outreach: ${c.label}`, c.origin || '', '', {}, { subject: pitch.subject, body: pitch.body });
-      if (r.error) throw new Error(r.error);
-      queued += r.accepted || 0;
-      state.queued += r.accepted || 0;
+      if (queued < cap) {
+        const r = enqueueEmails(emails.slice(0, 1), `Agency outreach: ${c.label}`, c.origin || '', '', {}, { subject: pitch.subject, body: pitch.body });
+        if (r.error) throw new Error(r.error);
+        queued += r.accepted || 0;
+        state.queued += r.accepted || 0;
+      }
+      await offerLeads('agency', emails.slice(0, 1), { url: c.origin || '' }); // skipped there if the owner took it
     } catch (e) {
       if (/Sender Gmail/.test(e.message)) throw e;
     }
@@ -478,6 +483,7 @@ export async function huntWeb(matchers, state) {
           const result = enqueueEmails(emails, info.label, url, windowAround(text, emails[0]));
           if (result.error) throw new Error(result.error);
           state.queued += result.accepted || 0;
+          await offerLeads('web', emails, { text: windowAround(text, emails[0]), url });
         } catch (e) {
           if (/Sender Gmail/.test(e.message)) throw e;
         }

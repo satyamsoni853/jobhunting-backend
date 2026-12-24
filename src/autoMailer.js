@@ -1,3 +1,4 @@
+import { aiFirst, aiFollowUp, wrapBody } from './tailor/aiWriter.js';
 import fs from 'fs';
 import crypto from 'crypto';
 import path from 'path';
@@ -33,7 +34,7 @@ const cfg = () => ({
   body: process.env.AUTO_BODY ? process.env.AUTO_BODY.replace(/\\n/g, '\n') : PROFILE.body,
   resumePath: process.env.RESUME_PATH || path.join(process.cwd(), 'resume', 'resume.pdf'),
   tailor: process.env.TAILOR_RESUME !== 'false', // per-post resume and note, set false to always send the default
-  tzAware: process.env.SEND_TZ_AWARE !== 'false', // send in the recruiter's business hours when the time zone is known
+  tzAware: process.env.SEND_TZ_AWARE === 'true', // off: mails go as soon as they are found. 'true' waits for the recruiter's business hours
   dailyLimit: Number(process.env.DAILY_LIMIT || 300), // Gmail free cap is ~500/day, stay below it
   minDelay: Number(process.env.MIN_DELAY_MS || 30000),
   maxDelay: Number(process.env.MAX_DELAY_MS || 60000),
@@ -196,7 +197,7 @@ async function sendFirst(job, c) {
       return false;
     }
     subject = t.subject;
-    text = t.body;
+    text = wrapBody(t.body, await aiFirst({ post: job.postText, role: a.roleLabel, matched: a.matched.slice(0, 6) }));
     // freelance pitch: portfolio link in the mail, no resume attached
     attachments = t.content.freelancePitch ? [] : [{ filename: name, content: await renderPdf(t.content) }];
     tailored = { role: a.roleLabel, fit: a.fit, matched: a.matched.slice(0, 6) };
@@ -234,6 +235,7 @@ async function sendFollowUp(job, c) {
   if (isBlocked(job.email)) return false;
 
   const mail = followUpContent(rec, PROFILE.name);
+  mail.text = wrapBody(mail.text, await aiFollowUp({ role: rec.role || 'Full Stack Developer', company: rec.company }));
   const info = await getTransporter(c).sendMail({
     from: `"${(c.user || 'me').split('@')[0]}" <${c.user || 'me@localhost'}>`,
     to: job.email,
@@ -252,7 +254,7 @@ async function sendFollowUp(job, c) {
 // Where a lead came from, as shown in the summary
 function sourceLabel(l) {
   if (/linkedin\.com/i.test(l.postUrl || '')) return 'LinkedIn';
-  const m = String(l.query || '').match(/^(HN [\w ]+|HN comments|Mastodon|DEV\.to|GitHub|Web search)/);
+  const m = String(l.query || '').match(/^(HN [\w ]+|HN comments|Mastodon|DEV\.to|GitHub|Web search|Agency outreach|Satyam send)/);
   return m ? m[1] : 'Other';
 }
 
@@ -368,6 +370,11 @@ export const requireKey = (req, res, next) => {
   next();
 };
 
+// The visitors' auto finds (userMailer.js): the owner and a visitor never write to the same address
+let takenByUsers = () => false;
+export const setOtherSenders = (fn) => { takenByUsers = fn; };
+export const ownerHas = (email) => store.has(email) || queued.has(`first:${email}`) || cancelled.has(email);
+
 // Shared by the extension endpoint and the server-side hunter. Skips invalid, already-mailed and already-queued addresses.
 export function enqueueEmails(emails, query = '', postUrl = '', postText = '', author = {}, override = null, force = false) {
   const c = cfg();
@@ -387,6 +394,7 @@ export function enqueueEmails(emails, query = '', postUrl = '', postText = '', a
       track(email); // seen again: already mailed or already waiting, so nothing more is sent
       continue;
     }
+    if (!force && takenByUsers(email)) continue;
     if (isBlocked(email) || cancelled.has(email)) {
       track(email, { status: cancelled.has(email) ? 'cancelled' : 'blocked', query, postUrl });
       blocked++;
@@ -523,10 +531,16 @@ export function registerAutoMailer(app) {
     const skipReasons = { linkedin: {}, all: {} };
     let nearMiss = 0;
     let lastLinkedInLeadAt = '';
+    const bySite = {};
     for (const l of leads.values()) {
       const src = sourceOf(l);
       const s = (sources[src] ||= { leads: 0, new24h: 0, queued: 0, sent: 0, skipped: 0, blocked: 0, cancelled: 0, failed: 0 });
       s.leads++;
+      const label = sourceLabel(l);
+      const name = label === 'HN comments' || label.startsWith('HN ') ? 'Hacker News' : label;
+      const site = (bySite[name] ||= { leads: 0, sent: 0, queued: 0, skipped: 0 });
+      site.leads++;
+      if (l.status in site) site[l.status]++;
       if (recent(l.firstSeen)) s.new24h++;
       if (l.status in s) s[l.status]++;
       if (src === 'linkedin' && String(l.lastSeen || '') > lastLinkedInLeadAt) lastLinkedInLeadAt = l.lastSeen;
@@ -551,6 +565,7 @@ export function registerAutoMailer(app) {
       minFit: minFit(),
       tzAware: c.tzAware,
       sources,
+      bySite,
       skipReasons,
       skippedJustBelowLimit: nearMiss,
       lastLinkedInLeadAt,
