@@ -122,8 +122,8 @@ const WEEK_MS = 7 * 24 * 3600 * 1000;
 // people offering their own work are competitors, not clients
 const SEEKER = /#getfedihired|#opentowork|open to work|available for (?:hire|work|freelance)|(?:i am|i'm|i’m) (?:a |an )?[\w .+/-]{0,40}(?:developer|engineer|designer)[^.]{0,80}(?:available|for hire|hire me|looking for)|hire me|seeking (?:work|employment|a job)|looking for (?:a )?(?:job|work|new role|opportunit)|my (?:portfolio|resume|cv)\b/i;
 
-const MASTODON = ['mastodon.social', 'fosstodon.org', 'hachyderm.io', 'mastodon.online', 'techhub.social', 'indieweb.social'];
-const MASTODON_TAGS = ['hiring', 'freelance', 'devjobs', 'jobopening', 'remotework', 'webdev', 'jobs', 'freelancer', 'remotejobs', 'contractwork', 'hireadeveloper', 'wordpress'];
+const MASTODON = ['mastodon.social', 'fosstodon.org', 'hachyderm.io', 'mastodon.online', 'techhub.social', 'indieweb.social', 'mastodon.world', 'mas.to'];
+const MASTODON_TAGS = ['hiring', 'freelance', 'devjobs', 'jobopening', 'remotework', 'webdev', 'jobs', 'freelancer', 'remotejobs', 'contractwork', 'hireadeveloper', 'wordpress', 'fedihire', 'getfedihired', 'fedijobs', 'techjobs', 'remotejob', 'reactjs', 'nodejs', 'javascript'];
 
 async function mastodon() {
   const out = [];
@@ -144,7 +144,7 @@ async function mastodon() {
   return out;
 }
 
-const HN_COMMENT_QUERIES = ['hiring freelance developer', 'looking for freelance developer', 'looking for a freelancer', 'need a developer contract', 'seeking freelancer', 'freelance react developer', 'freelance node developer', 'contract developer email'];
+const HN_COMMENT_QUERIES = ['hiring freelance developer', 'looking for freelance developer', 'looking for a freelancer', 'need a developer contract', 'seeking freelancer', 'freelance react developer', 'freelance node developer', 'contract developer email', 'hiring remote developer email', 'remote full stack hiring email', 'hiring react engineer remote email', 'Dubai hiring developer email', 'Europe remote hiring developer email'];
 async function hnComments() {
   const out = [];
   const since = Math.floor((Date.now() - WEEK_MS) / 1000);
@@ -183,7 +183,7 @@ async function devTo() {
 async function github() {
   const out = [];
   const since = new Date(Date.now() - WEEK_MS).toISOString().slice(0, 10);
-  for (const q of ['"looking for" freelance developer', 'hiring freelance developer', 'need developer contract paid']) {
+  for (const q of ['"looking for" freelance developer', 'hiring freelance developer', 'need developer contract paid', 'hiring remote developer email', 'we are hiring react developer remote']) {
     try {
       const d = JSON.parse(await fetchText(`https://api.github.com/search/issues?q=${encodeURIComponent(`${q} in:title,body created:>${since} is:open`)}&per_page=30&sort=created`, { json: true }));
       for (const i of d.items || []) out.push({ url: i.html_url, text: `${i.title}. ${i.body || ''}`, label: 'GitHub' });
@@ -195,8 +195,24 @@ async function github() {
   return out;
 }
 
+// python.org job board (companies from many countries): each posting page carries the company's contact address
+async function pythonJobs() {
+  const out = [];
+  const rss = await fetchText('https://www.python.org/jobs/feed/rss/');
+  for (const m of rss.matchAll(/<link>\s*(https:\/\/www\.python\.org\/jobs\/\d+\/?)/g)) {
+    try {
+      const page = htmlToText(await fetchText(m[1])).replace(/\S+@(?:[a-z]+\.)?python\.org/gi, ''); // not the site's own addresses
+      out.push({ url: m[1], text: page, label: 'Python.org' });
+    } catch (e) {
+      console.log(`Web hunt: python.org posting skipped (${e.message})`);
+    }
+    await sleep(700);
+  }
+  return out;
+}
+
 async function feeds() {
-  const settled = await Promise.allSettled([mastodon(), hnComments(), devTo(), github()]);
+  const settled = await Promise.allSettled([mastodon(), hnComments(), devTo(), github(), pythonJobs()]);
   return settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])).filter((i) => i.url && i.text && !SEEKER.test(i.text));
 }
 
