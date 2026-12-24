@@ -25,7 +25,15 @@ export function followUpContent(rec, signature) {
   const role = rec.role || 'Full Stack Developer';
   return {
     subject: rec.subject?.startsWith('Re:') ? rec.subject : `Re: ${rec.subject || `Application for ${role}`}`,
-    text: [
+    // the second and last reminder is shorter, so it does not read as the same mail again
+    text: (rec.followUps || 0) >= 1 ? [
+      greeting({ person: rec.person, company: rec.company }),
+      '',
+      'One last short note from my side. If there is a suitable opening or project now or later, I would be glad to talk. I will not write again unless I hear from you.',
+      '',
+      'Best regards,',
+      signature,
+    ].join('\n') : [
       greeting({ person: rec.person, company: rec.company }),
       '',
       `I wanted to follow up on my application for the ${role} role, in case it got buried. I remain very interested and am available to join immediately.`,
