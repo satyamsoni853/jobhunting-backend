@@ -1,4 +1,4 @@
-import { aiFirst, aiFollowUp, wrapBody } from './tailor/aiWriter.js';
+import { aiEnabled, aiFirst, aiFollowUp, wrapBody } from './tailor/aiWriter.js';
 import fs from 'fs';
 import crypto from 'crypto';
 import path from 'path';
@@ -566,6 +566,7 @@ export function registerAutoMailer(app) {
       tzAware: c.tzAware,
       sources,
       bySite,
+      ai: aiEnabled(), // true once the AI env values are set
       skipReasons,
       skippedJustBelowLimit: nearMiss,
       lastLinkedInLeadAt,
