@@ -1,4 +1,4 @@
-import { aiEnabled, aiFirst, aiFollowUp, wrapBody } from './tailor/aiWriter.js';
+import { aiEnabled, aiFirst, aiFollowUp, aiFromTemplate, wrapBody } from './tailor/aiWriter.js';
 import fs from 'fs';
 import crypto from 'crypto';
 import path from 'path';
@@ -179,6 +179,7 @@ async function sendFirst(job, c) {
   let attachments = await resumeAttachment();
   let tailored = null;
   let role = '';
+  let ai = false;
   // two pitch versions (A and B) alternate by address, so the reply rate of each can be compared later
   const variant = [...email].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 2 ? 'B' : 'A';
   const who = { company: job.company, person: job.person, variant };
@@ -197,11 +198,19 @@ async function sendFirst(job, c) {
       return false;
     }
     subject = t.subject;
-    text = wrapBody(t.body, await aiFirst({ post: job.postText, role: a.roleLabel, matched: a.matched.slice(0, 6) }));
+    const written = await aiFirst({ post: job.postText, role: a.roleLabel, matched: a.matched.slice(0, 6) });
+    ai = Boolean(written);
+    text = wrapBody(t.body, written);
     // freelance pitch: portfolio link in the mail, no resume attached
     attachments = t.content.freelancePitch ? [] : [{ filename: name, content: await renderPdf(t.content) }];
     tailored = { role: a.roleLabel, fit: a.fit, matched: a.matched.slice(0, 6) };
     role = a.roleLabel;
+  }
+
+  // no job post to work from (pasted addresses, agency pitch): the AI adapts the template to the company
+  if (!tailored) {
+    const written = await aiFromTemplate({ template: text, post: job.postText, company: job.company });
+    if (written) { text = written; ai = true; }
   }
 
   const info = await getTransporter(c).sendMail({
@@ -214,6 +223,8 @@ async function sendFirst(job, c) {
   store.recordSend(email, {
     status: 'sent',
     subject,
+    body: text.slice(0, 2000),
+    ai,
     role,
     company: job.company || '',
     person: job.person || '',
@@ -643,6 +654,8 @@ export function registerAutoMailer(app) {
           company: r.company || '',
           role: r.role || '',
           subject: r.subject || '',
+          body: r.body || '',
+          ai: Boolean(r.ai),
           at: r.sends[r.sends.length - 1],
           followUps: r.followUps || 0,
           replied: Boolean(r.replied),

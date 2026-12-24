@@ -11,6 +11,7 @@ import { isBlocked, isBlockedAuthor } from './blocklist.js';
 import { JOB_CATEGORIES, addCustomRole, queryGroups } from './searchKeywords.js';
 import { verifyEmail } from './emailCheck.js';
 import { judgePost } from './roleFilter.js';
+import { aiEnabled, aiFromTemplate } from './tailor/aiWriter.js';
 import { ownerHas, setOtherSenders } from './autoMailer.js';
 import { mentionsGroup } from './blocklist.js';
 import { SKILLS } from './tailor/kb.js';
@@ -151,18 +152,28 @@ function recentlyMailed(email) {
 // history keeps only the last 300 entries, so every address ever mailed is also kept in sentTo
 const mailedBefore = (u, email) => (u.sentTo || []).includes(email) || (u.history || []).some((h) => h.email === email && h.status === 'sent');
 
+// the mail text for one recipient: the user's template, adapted by AI when they switched it on
+async function bodyFor(u, job) {
+  const template = fill(job.followUp ? u.follow?.body || DEFAULT_FOLLOW : u.body, job.email);
+  if (!u.ai) return { text: template, ai: false };
+  const written = await aiFromTemplate({ template, post: job.post || '', company: companyOf(job.email), followUp: Boolean(job.followUp) });
+  return { text: written || template, ai: Boolean(written) };
+}
+
 async function sendOne(u, job, custom) {
   const messageId = `<${crypto.randomBytes(12).toString('hex')}@${u.email.split('@')[1] || 'mail.gmail.com'}>`;
+  const made = custom ? null : await bodyFor(u, job);
+  const extra = made ? { body: made.text.slice(0, 2000), ai: made.ai } : {};
   const mail = custom || {
     from: `"${u.email.split('@')[0]}" <${u.email}>`,
     to: job.email,
     subject: job.followUp ? `Re: ${job.subject}` : fill(u.subject, job.email),
-    text: job.followUp ? fill(u.follow?.body || DEFAULT_FOLLOW, job.email) : fill(u.body, job.email),
+    text: made.text,
     messageId,
     ...(job.followUp ? { inReplyTo: job.messageId, references: job.messageId } : {}),
     attachments: !job.followUp && u.resume ? [{ filename: u.resume.name, content: Buffer.from(u.resume.b64, 'base64'), contentType: 'application/pdf' }] : [],
   };
-  if (process.env.MAIL_DRY_RUN === 'true') return { messageId, threadId: `dry-${messageId}` };
+  if (process.env.MAIL_DRY_RUN === 'true') return { messageId, threadId: `dry-${messageId}`, ...extra };
   const raw = await new Promise((resolve, reject) => new MailComposer(mail).compile().build((e, buf) => (e ? reject(e) : resolve(buf))));
   const res = await fetch(SEND_URL, {
     method: 'POST',
@@ -172,7 +183,7 @@ async function sendOne(u, job, custom) {
   });
   const j = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(`Gmail: ${j.error?.message || `status ${res.status}`}`);
-  return { messageId, threadId: j.threadId || '' };
+  return { messageId, threadId: j.threadId || '', ...extra };
 }
 
 const DEFAULT_FOLLOW = 'Hi {{company}} team,\n\nJust following up on my earlier mail in case it got buried. I would be glad to share more details or a quick call if you are still looking.\n\nThank you for your time.';
@@ -276,6 +287,7 @@ async function tick() {
         if (e.fatal) u.queue = []; // token revoked: stop, user must connect again
       }
       u.history = u.history.slice(-300);
+      for (const old of u.history.slice(0, -100)) delete old.body; // the text is kept for the last 100 mails
       u.sentDates = u.sentDates.slice(-300);
       persist(u);
     }
@@ -309,7 +321,7 @@ async function enqueueFor(u, list, postText = '', site = 'Pasted by you', auto =
     if (!why && u.queue.some((j) => j.email === email)) why = 'already waiting';
     if (why) skipped.push({ email, reason: why });
     else {
-      u.queue.push({ email, site, ...(auto ? { auto } : {}) });
+      u.queue.push({ email, site, ...(auto ? { auto } : {}), ...(u.ai && postText ? { post: postText.slice(0, 1500) } : {}) });
       accepted++;
     }
   }
@@ -383,12 +395,14 @@ const view = (u) => ({
   follow: { on: Boolean(u.follow?.on), days: Math.max(7, Number(u.follow?.days) || 7), body: u.follow?.body || '' },
   window: { on: Boolean(u.window?.on), from: u.window?.from ?? 9, to: u.window?.to ?? 18 },
   report: Boolean(u.report),
+  ai: Boolean(u.ai),
+  aiAvailable: aiEnabled(),
   auto: { web: Boolean(u.auto?.web), agency: Boolean(u.auto?.agency) },
   inWindow: inWindow(u),
   resumeText: u.resumeText || '',
   roles: roles(u),
   waiting: u.queue.map((j) => (j.followUp ? `${j.email} (follow-up)` : j.email)),
-  history: u.history.slice(-60).reverse(),
+  history: u.history.slice(-100).reverse(),
 });
 
 // ---------- routes ----------
@@ -563,6 +577,7 @@ export function registerUserMailer(app) {
     const hour = (v, d) => { const n = Math.floor(Number(v)); return n >= 0 && n <= 23 ? n : d; };
     if (b.follow) u.follow = { on: Boolean(b.follow.on), days: Math.min(30, Math.max(7, Math.floor(Number(b.follow.days)) || 7)), body: String(b.follow.body || '').slice(0, 4000) };
     if (b.window) u.window = { on: Boolean(b.window.on), from: hour(b.window.from, 9), to: hour(b.window.to, 18), tz: Math.max(-720, Math.min(840, Math.round(Number(b.window.tz) || 0))) };
+    if (b.ai !== undefined) u.ai = Boolean(b.ai);
     if (b.auto) u.auto = { web: Boolean(b.auto.web), agency: Boolean(b.auto.agency) };
     if (b.report !== undefined) {
       u.report = Boolean(b.report);
@@ -570,6 +585,16 @@ export function registerUserMailer(app) {
     }
     persist(u);
     res.json(view(u));
+  });
+
+  // what a mail to one company would look like, without sending anything
+  app.post('/api/user/preview', userAuth, async (req, res) => {
+    const u = req.u;
+    if (!u.body) return res.status(400).json({ error: 'Save your mail text first.' });
+    if (limited(req, 15, 3600 * 1000)) return res.status(429).json({ error: 'Too many previews, wait a while.' });
+    const email = String(req.body?.email || 'hr@example.com').toLowerCase();
+    const made = await bodyFor(u, { email: EMAIL_ONE.test(email) ? email : 'hr@example.com' });
+    res.json({ subject: fill(u.subject || '', email), text: made.text, ai: made.ai });
   });
 
   // Resume match: which skills a job post asks for, and which of them the resume text already shows (rules only, no AI)
