@@ -214,6 +214,22 @@ export const JOB_CATEGORIES = {
       'remote developer job us',
       'remote junior developer hiring',
       'we are hiring remote engineers',
+      'remote react developer "send your resume"',
+      'remote full stack developer "email your cv"',
+      'hiring remote developer worldwide',
+      'remote first startup hiring full stack engineer',
+      'remote developer anywhere in the world hiring',
+      'hiring remote developer india "@gmail.com"',
+      'remote node js developer apply by email',
+      'remote next.js developer hiring',
+      'remote frontend engineer worldwide',
+      'remote backend developer worldwide hiring',
+      'fully remote software engineer "careers@"',
+      'remote developer apac hiring',
+      'remote developer europe india timezone',
+      'remote contract react developer usa company',
+      'work from anywhere developer hiring',
+      'remote junior full stack developer worldwide',
     ],
   },
 };
@@ -352,7 +368,8 @@ export function saveSelection(categories) {
 // The same queries grouped by role (each query belongs to the first role that has it), for the agent's live status
 export function queryGroups(keys) {
   const seen = new Set();
-  const ordered = [...keys].sort((a, b) => Number(b === 'foreign') - Number(a === 'foreign'));
+  const rank = (x) => (x === 'remote' ? 2 : x === 'foreign' ? 1 : 0); // remote first, then foreign
+  const ordered = [...keys].sort((a, b) => rank(b) - rank(a));
   return ordered.filter((k) => JOB_CATEGORIES[k]).map((k) => ({
     role: JOB_CATEGORIES[k].label,
     queries: JOB_CATEGORIES[k].queries.filter((q) => (seen.has(q) ? false : (seen.add(q), true))),

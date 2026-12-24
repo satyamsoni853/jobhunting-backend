@@ -57,7 +57,7 @@ export const MASTER = {
       company: 'Kapoor Wealth Partners',
       dates: 'May 2026 - Present',
       bullets: [
-        { text: 'Own web, mobile and AI features end to end for the Golden Sands platform and company CRMs.', tags: ['nextjs', 'react', 'reactnative', 'nestjs', 'llm'] },
+        { text: 'Own web, mobile and API features end to end for the Golden Sands platform and company CRMs.', tags: ['nextjs', 'react', 'reactnative', 'nestjs', 'llm'] },
         { text: 'Built GoldenSocial on the Meta Graph API and X API, turning comments, DMs and lead ads into sales leads.', tags: ['rest', 'nodejs', 'typescript'] },
         { text: 'Shipped the BPAro Care telehealth platform and the GoldenBunk booking platform.', tags: ['nextjs', 'nestjs', 'react', 'mysql'] },
         { text: 'Run dev, QA and production releases with Docker, nginx, PM2, migrations, backups and Grafana.', tags: ['docker', 'nginx', 'linux'] },
@@ -77,7 +77,7 @@ export const MASTER = {
       company: 'Uniisphere Unified Pvt Ltd',
       dates: 'Nov 2024 - Nov 2025',
       bullets: [
-        { text: 'Developed dynamic interfaces for a unified job portal and social platform using Next.js, React.js, Material UI and ShadCN UI.', tags: ['nextjs', 'react', 'mui', 'shadcn', 'responsive', 'css'] },
+        { text: 'Developed dynamic interfaces using Next.js, React.js, Material UI and ShadCN UI.', tags: ['nextjs', 'react', 'mui', 'shadcn', 'responsive', 'css'] },
         { text: 'Built real-time chat and activity updates using WebSockets and integrated multiple REST APIs for authentication, jobs, profiles, posts and notifications.', tags: ['websockets', 'rest', 'javascript'] },
       ],
     },

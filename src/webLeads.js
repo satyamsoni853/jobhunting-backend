@@ -25,7 +25,7 @@ const MAX_EMAILS_PER_PAGE = 5; // a page with dozens of addresses is a directory
 const MAX_PAGES_PER_RUN = Number(process.env.WEB_MAX_PAGES) || 60;
 const MAX_QUERIES_PER_RUN = Number(process.env.WEB_MAX_QUERIES) || 8;
 
-const safeUrl = (u) => {
+export const safeUrl = (u) => {
   try {
     const url = new URL(u);
     if (!/^https?:$/.test(url.protocol)) return null;
@@ -41,7 +41,7 @@ const deobfuscate = (s) =>
     .replace(/\s*[\[(]\s*at\s*[\])]\s*/gi, '@')
     .replace(/\s*[\[(]\s*dot\s*[\])]\s*/gi, '.');
 
-const htmlToText = (html) =>
+export const htmlToText = (html) =>
   deobfuscate(
     html
       .replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi, ' ')
@@ -54,7 +54,7 @@ const htmlToText = (html) =>
       .replace(/\s+/g, ' ')
   );
 
-async function fetchText(url, { json = false } = {}) {
+export async function fetchText(url, { json = false } = {}) {
   const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: json ? 'application/json' : 'text/html,*/*' }, signal: AbortSignal.timeout(9000), redirect: 'follow' });
   if (!res.ok) throw new Error(`${res.status}`);
   const type = res.headers.get('content-type') || '';
