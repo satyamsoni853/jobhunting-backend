@@ -6,7 +6,7 @@ export const followUpsEnabled = () => process.env.FOLLOWUP_ENABLED !== 'false';
 // Nobody gets a second mail within a week of the last one, whatever FOLLOWUP_DAYS says
 export const MIN_GAP_DAYS = 7;
 export const followUpDays = () => Math.max(MIN_GAP_DAYS, Number(process.env.FOLLOWUP_DAYS || MIN_GAP_DAYS)); 
-export const maxFollowUps = () => Number(process.env.MAX_FOLLOWUPS ?? 1);
+export const maxFollowUps = () => Math.min(2, Number(process.env.MAX_FOLLOWUPS ?? 2)); // never more than two
 
 const DAY = 24 * 3600 * 1000;
 

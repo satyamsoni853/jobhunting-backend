@@ -204,7 +204,7 @@ async function checkReplies(u) {
   const now = Date.now();
   if (now - (u.lastCheck || 0) < 20 * 60 * 1000) return;
   u.lastCheck = now;
-  const open = (u.history || []).filter((h) => h.status === 'sent' && h.threadId && !h.threadId.startsWith('dry-') && !h.replied && !h.bounced && now - Date.parse(h.at) < 30 * 86400000).slice(-60);
+  const open = (u.history || []).filter((h) => h.status === 'sent' && h.threadId && !h.threadId.startsWith('dry-') && !h.replied && !h.bounced && now - Date.parse(h.at) < 60 * 86400000).slice(-60);
   let changed = false;
   for (const h of open) {
     try {
@@ -222,17 +222,20 @@ async function checkReplies(u) {
   if (changed || open.length) persist(u);
 }
 
-// one follow-up per mail, only when replies can be read (so nobody who answered gets nagged)
+// at most two follow-ups per mail, the set number of days apart, only when replies can be read (so nobody who answered gets nagged)
 function queueFollowUps(u) {
   if (!u.follow?.on || !u.canRead) return;
   const now = Date.now();
   if (now - (u.lastCheck || 0) > 6 * 3600 * 1000) return; // replies must have been checked recently
   const days = Math.max(7, Number(u.follow.days) || 7);
   for (const h of u.history || []) {
-    if (h.status !== 'sent' || h.kind === 'followup' || h.followedUp || h.replied || h.bounced || !h.threadId || h.threadId.startsWith('dry-')) continue;
-    const age = now - Date.parse(h.at);
-    if (age < days * 86400000 || age > 30 * 86400000) continue;
-    h.followedUp = true;
+    if (h.status !== 'sent' || h.kind === 'followup' || h.replied || h.bounced || !h.threadId || h.threadId.startsWith('dry-')) continue;
+    const count = h.followUps ?? (h.followedUp ? 1 : 0);
+    if (count >= 2 || u.queue.some((j) => j.followUp && j.email === h.email)) continue;
+    // the gap is counted from the last mail of this conversation
+    if (now - Date.parse(h.lastFollowUpAt || h.at) < days * 86400000 || now - Date.parse(h.at) > 60 * 86400000) continue;
+    h.followUps = count + 1;
+    h.lastFollowUpAt = new Date().toISOString();
     u.queue.push({ email: h.email, followUp: true, threadId: h.threadId, messageId: h.messageId, subject: h.subject || fill(u.subject, h.email) });
   }
 }
@@ -272,6 +275,7 @@ async function tick() {
       if (usedToday(u) >= DAILY_LIMIT()) continue;
       if (!inWindow(u, now)) continue;
       const job = u.queue.shift();
+      if (job.followUp && u.history.some((h) => h.email === job.email && (h.replied || h.bounced))) { persist(u); continue; }
       // an auto find the owner has taken in the meantime is dropped
       if (!job.followUp && (mailedBefore(u, job.email) || (job.auto && ownerHas(job.email)))) { persist(u); continue; }
       u.nextAt = now + (30 + Math.random() * 30) * 1000; // 30-60 s between mails
