@@ -231,6 +231,7 @@ try {
     await initStore();
     await initSmtp();
     await initSelection();
+    await initGoogle(); // before the queue: it starts sending at once and needs the connected Gmail token
     await initQueue();
     await initManual();
   }
