@@ -45,7 +45,10 @@ export async function loadResume() {
     }
     return { filename, buffer: generated };
   }
-  if (process.env.RESUME_BASE64) return { filename, buffer: Buffer.from(process.env.RESUME_BASE64.trim(), 'base64') };
+  // A PDF as base64 is usually too long for one env var (Linux caps one at 128 KB), so a Render Secret File comes first
+  const secret = process.env.RESUME_BASE64_FILE || '/etc/secrets/resume_base64.txt';
+  const base64 = fs.existsSync(secret) ? fs.readFileSync(secret, 'utf8') : process.env.RESUME_BASE64;
+  if (base64) return { filename, buffer: Buffer.from(base64.trim(), 'base64') };
   const file = process.env.RESUME_PATH || path.join(process.cwd(), 'resume', 'resume.pdf');
   if (fs.existsSync(file)) return { filename, buffer: fs.readFileSync(file) };
   if (!generated) {
