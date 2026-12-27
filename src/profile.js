@@ -14,7 +14,7 @@ export const PROFILE = {
     '',
     'Most recently I have been building the Golden Sands real estate platform (web, Android and iOS) and an AI-powered multi-company CRM, and I run their production releases with Docker. Before that I built a travel booking platform and a job portal with real-time chat.',
     '',
-    'My resume is attached. I am available to join immediately and happy to share more details or take a technical round at your convenience.',
+    'My resume is attached. I can join on 20 days notice and happy to share more details or take a technical round at your convenience.',
     '',
     'Thank you for your time.',
     '',

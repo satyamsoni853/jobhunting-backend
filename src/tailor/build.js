@@ -45,9 +45,9 @@ export function buildContent(a, who = {}) {
 
   // ---- summary ----
   let summary = MASTER.summaries[roleId] || MASTER.summaries.default;
-  if (a.signals.remote) summary = summary.replace(/ Available immediately\.$/, ' Comfortable working remotely. Available immediately.');
+  if (a.signals.remote) summary = summary.replace(/ Can join on 20 days notice\.$/, ' Comfortable working remotely. Can join on 20 days notice.');
   if (a.gaps.includes('ERP / SAP') && !/ERP/.test(summary)) {
-    summary = summary.replace(/ Available immediately\.$/, ' Experience integrating ERP business workflows, with exposure to SAP environments. Available immediately.');
+    summary = summary.replace(/ Can join on 20 days notice\.$/, ' Experience integrating ERP business workflows, with exposure to SAP environments. Can join on 20 days notice.');
   }
 
   // ---- skills: groups with the most matches first, matched skills first inside a group ----
@@ -137,7 +137,7 @@ export function buildContent(a, who = {}) {
     return { title, summary, groups, experience, projects, subject: pitchSubject, body: pitchBody, freelancePitch: true, variant };
   }
 
-  const closing = `My resume is attached, arranged for this role. I am available to join immediately${a.signals.remote ? ' and comfortable working remotely' : ''}, and happy to share more details or take a technical round at your convenience.`;
+  const closing = `My resume is attached, arranged for this role. I can join on 20 days notice${a.signals.remote ? ' and am comfortable working remotely' : ''}, and happy to share more details or take a technical round at your convenience.`;
 
   const body = [
     greeting({ person, company }),

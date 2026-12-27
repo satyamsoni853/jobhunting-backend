@@ -36,7 +36,7 @@ export function followUpContent(rec, signature) {
     ].join('\n') : [
       greeting({ person: rec.person, company: rec.company }),
       '',
-      `I wanted to follow up on my application for the ${role} role, in case it got buried. I remain very interested and am available to join immediately.`,
+      `I wanted to follow up on my application for the ${role} role, in case it got buried. I remain very interested and can join on 20 days notice.`,
       '',
       'If the position has been filled or is no longer open, please let me know and I will not follow up again.',
       '',

@@ -14,31 +14,31 @@ export const MASTER = {
     default:
       'Full Stack Engineer with 2+ years of experience building web and mobile products, backend APIs and AI features with TypeScript, Next.js, React, React Native, NestJS and MySQL, backed by Java/Spring Boot and Python. Currently shipping real estate, CRM, telehealth and booking platforms from development to production with Docker.',
     frontend:
-      'Frontend Developer with 2+ years of experience building responsive, animated web interfaces with React, Next.js and TypeScript, using Tailwind CSS, Redux and Material UI. Has shipped real estate, CRM, telehealth and booking platforms and integrated REST APIs and real-time features, with backend work in NestJS and Spring Boot. Available immediately.',
+      'Frontend Developer with 2+ years of experience building responsive, animated web interfaces with React, Next.js and TypeScript, using Tailwind CSS, Redux and Material UI. Has shipped real estate, CRM, telehealth and booking platforms and integrated REST APIs and real-time features, with backend work in NestJS and Spring Boot. Can join on 20 days notice.',
     react:
-      'React Developer with 2+ years of experience building web and mobile products with React, Next.js, TypeScript and React Native, using Redux, Tailwind CSS and Material UI. Has integrated REST APIs and real-time features and also works on the backend with NestJS and Spring Boot. Available immediately.',
+      'React Developer with 2+ years of experience building web and mobile products with React, Next.js, TypeScript and React Native, using Redux, Tailwind CSS and Material UI. Has integrated REST APIs and real-time features and also works on the backend with NestJS and Spring Boot. Can join on 20 days notice.',
     nextjs:
-      'Next.js Developer with 2+ years of experience building fast, responsive web applications with Next.js, React and TypeScript, including server-side rendering, REST API integration and animated interfaces. Also builds backend APIs with NestJS, Prisma and MySQL. Available immediately.',
+      'Next.js Developer with 2+ years of experience building fast, responsive web applications with Next.js, React and TypeScript, including server-side rendering, REST API integration and animated interfaces. Also builds backend APIs with NestJS, Prisma and MySQL. Can join on 20 days notice.',
     backend:
-      'Backend Developer with 2+ years of experience building REST APIs and AI features with NestJS, Node.js, Java/Spring Boot and Python (FastAPI, Django) on MySQL, PostgreSQL and MongoDB. Runs releases with Docker and nginx and has a frontend background in React and Next.js. Available immediately.',
+      'Backend Developer with 2+ years of experience building REST APIs and AI features with NestJS, Node.js, Java/Spring Boot and Python (FastAPI, Django) on MySQL, PostgreSQL and MongoDB. Runs releases with Docker and nginx and has a frontend background in React and Next.js. Can join on 20 days notice.',
     java:
-      'Java Developer with Spring Boot, Spring and Hibernate experience, building REST APIs on MySQL, PostgreSQL and Oracle SQL, alongside 2+ years of full stack work with NestJS, Next.js and React. Available immediately.',
+      'Java Developer with Spring Boot, Spring and Hibernate experience, building REST APIs on MySQL, PostgreSQL and Oracle SQL, alongside 2+ years of full stack work with NestJS, Next.js and React. Can join on 20 days notice.',
     python:
-      'Python Developer with FastAPI and Django experience, building REST APIs and LLM-based features on MySQL, PostgreSQL and MongoDB, alongside 2+ years of full stack work with Next.js, React and NestJS. Available immediately.',
+      'Python Developer with FastAPI and Django experience, building REST APIs and LLM-based features on MySQL, PostgreSQL and MongoDB, alongside 2+ years of full stack work with Next.js, React and NestJS. Can join on 20 days notice.',
     node:
-      'Node.js Developer with 2+ years of experience building REST APIs with NestJS, Express.js and Prisma on MySQL, PostgreSQL and MongoDB, with a frontend background in React and Next.js for end to end delivery. Available immediately.',
+      'Node.js Developer with 2+ years of experience building REST APIs with NestJS, Express.js and Prisma on MySQL, PostgreSQL and MongoDB, with a frontend background in React and Next.js for end to end delivery. Can join on 20 days notice.',
     mern:
-      'MERN Stack Developer with 2+ years of experience building web applications with MongoDB, Express.js, React and Node.js, along with Next.js, NestJS, TypeScript and REST API integration. Experience with real-time features using WebSockets. Available immediately.',
+      'MERN Stack Developer with 2+ years of experience building web applications with MongoDB, Express.js, React and Node.js, along with Next.js, NestJS, TypeScript and REST API integration. Experience with real-time features using WebSockets. Can join on 20 days notice.',
     angular:
-      'Full Stack Developer with 2+ years of experience, exposure to AngularJS applications, and React, Next.js and TypeScript on the frontend with NestJS, Spring Boot and Python on the backend. Available immediately.',
+      'Full Stack Developer with 2+ years of experience, exposure to AngularJS applications, and React, Next.js and TypeScript on the frontend with NestJS, Spring Boot and Python on the backend. Can join on 20 days notice.',
     freelance:
-      'Full Stack Engineer with 2+ years of experience available for project-based and contract work. Has delivered travel booking, real estate, CRM and telehealth products end to end with Next.js, React, React Native, NestJS and MySQL. Available immediately.',
+      'Full Stack Engineer with 2+ years of experience available for project-based and contract work. Has delivered travel booking, real estate, CRM and telehealth products end to end with Next.js, React, React Native, NestJS and MySQL. Can join on 20 days notice.',
     intern:
-      'Computer Science graduate (B.Tech, 2025) and Full Stack Engineer with 2+ years of hands-on experience in Next.js, React, React Native, NestJS and Spring Boot, gained in an engineering team and project roles. Available immediately.',
+      'Computer Science graduate (B.Tech, 2025) and Full Stack Engineer with 2+ years of hands-on experience in Next.js, React, React Native, NestJS and Spring Boot, gained in an engineering team and project roles. Can join on 20 days notice.',
     mobile:
-      'Mobile App Developer with 2+ years of experience building cross-platform iOS and Android apps with React Native and Expo, backed by Next.js and React on the web and NestJS, Prisma and MySQL APIs on the backend. Available immediately.',
+      'Mobile App Developer with 2+ years of experience building cross-platform iOS and Android apps with React Native and Expo, backed by Next.js and React on the web and NestJS, Prisma and MySQL APIs on the backend. Can join on 20 days notice.',
     webdev:
-      'Software Engineer with 2+ years of experience building web and mobile products end to end with TypeScript, Next.js, React, NestJS and MySQL, backed by Java/Spring Boot and Python. Available immediately.',
+      'Software Engineer with 2+ years of experience building web and mobile products end to end with TypeScript, Next.js, React, NestJS and MySQL, backed by Java/Spring Boot and Python. Can join on 20 days notice.',
   },
 
   // Skill groups in default order. Ids refer to kb.js. Only skills the candidate really has.
@@ -65,7 +65,7 @@ export const MASTER = {
     },
     {
       title: 'Next.js Developer',
-      company: 'Cloudfire IT Services',
+      company: 'Cloudfire IT Services (Remote)',
       dates: 'Nov 2025 - Jul 2026',
       bullets: [
         { text: 'Built websites for Sunspots Holidays (a Toronto travel wholesaler) and Ashwini SD Research using Next.js, React and Tailwind CSS.', tags: ['nextjs', 'react', 'tailwind', 'css'] },
@@ -81,14 +81,22 @@ export const MASTER = {
         { text: 'Built real-time chat and activity updates using WebSockets and integrated multiple REST APIs for authentication, jobs, profiles, posts and notifications.', tags: ['websockets', 'rest', 'javascript'] },
       ],
     },
+    {
+      title: 'Java Full Stack Developer',
+      company: 'JSpider Training Institute',
+      dates: 'Apr 2024 - Apr 2025',
+      bullets: [
+        { text: 'Java Full Stack training with hands-on projects in Java, SQL, Servlets and React.js.', tags: ['java', 'sql', 'react'] },
+      ],
+    },
   ],
 
   projects: [
     { name: 'Golden Sands - Real Estate Platform (Web, Android, iOS)', text: 'UAE property search with maps and price-drop alerts, plus GoldenGenie, an AI property assistant (Next.js, NestJS, React Native, Prisma/MySQL, Django).', tags: ['nextjs', 'nestjs', 'reactnative', 'prisma', 'mysql', 'django', 'llm'] },
     { name: 'KWP CRM - AI-powered Multi-company Business CRM', text: 'Leads, deals and per-company roles, an AI assistant that understands English and Hinglish, and a cold mailer with open and click tracking (Next.js, NestJS, Django, Prisma/MySQL).', tags: ['nextjs', 'nestjs', 'django', 'prisma', 'mysql', 'llm'] },
     { name: 'BPAro Care - Telehealth Platform', text: 'Telehealth platform with LiveKit video consultations and LLM-based reading of medical reports.', tags: ['llm', 'websockets', 'nextjs'] },
-    { name: 'SunspotsHolidays', site: 'sunspotsholidays.com', text: 'Full stack travel booking platform to search and book flights, hotels and car rentals, with real-time search, secure authentication and booking management.', tags: ['rest', 'sql', 'websockets', 'nextjs'] },
     { name: 'Ashwinisdresearch', site: 'ashwinisdresearch.com', text: 'Website for a trading education company, built with Next.js, React and Tailwind CSS with responsive layouts.', tags: ['nextjs', 'react', 'tailwind', 'css'] },
+    { name: 'SunspotsHolidays', site: 'sunspotsholidays.com', text: 'Full stack travel booking platform to search and book flights, hotels and car rentals, with real-time search, secure authentication and booking management.', tags: ['rest', 'sql', 'websockets', 'nextjs'] },
   ],
 
   education: {

@@ -67,7 +67,7 @@ async function write(task) {
 }
 
 export const aiFirst = ({ post, role, matched = [] }) =>
-  write(`Task: apply for the ${role} role. Say why the candidate fits what this post asks, naming only these matching skills: ${matched.join(', ')}. Mention they can join immediately.\n\nJob post: ${redact(post)}`);
+  write(`Task: apply for the ${role} role. Say why the candidate fits what this post asks, naming only these matching skills: ${matched.join(', ')}. Mention they can join on 20 days notice.\n\nJob post: ${redact(post)}`);
 
 export const aiFollowUp = ({ role, company }) =>
   write(`Task: a polite follow-up, one week after applying for the ${role} role${company ? ` at ${company}` : ''}, with no reply yet. Under 60 words. Say you will not follow up again if the position is closed.`);
