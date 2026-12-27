@@ -66,7 +66,7 @@ export const MASTER = {
     {
       title: 'Next.js Developer',
       company: 'Cloudfire IT Services (Remote)',
-      dates: 'Nov 2025 - Jul 2026',
+      dates: 'Nov 2025 - May 2026',
       bullets: [
         { text: 'Built websites for Sunspots Holidays (a Toronto travel wholesaler) and Ashwini SD Research using Next.js, React and Tailwind CSS.', tags: ['nextjs', 'react', 'tailwind', 'css'] },
         { text: 'Integrated backend APIs to render packages, flights and plans, with responsive layouts across devices.', tags: ['rest', 'responsive', 'javascript'] },
