@@ -77,7 +77,7 @@ export const MASTER = {
       company: 'Uniisphere Unified Pvt Ltd',
       dates: 'Nov 2024 - Nov 2025',
       bullets: [
-        { text: 'Developed dynamic interfaces using Next.js, React.js, Material UI and ShadCN UI.', tags: ['nextjs', 'react', 'mui', 'shadcn', 'responsive', 'css'] },
+        { text: 'Developed dynamic interfaces for the ProPick job platform using Next.js, React.js, Material UI and ShadCN UI.', tags: ['nextjs', 'react', 'mui', 'shadcn', 'responsive', 'css'] },
         { text: 'Built real-time chat and activity updates using WebSockets and integrated multiple REST APIs for authentication, jobs, profiles, posts and notifications.', tags: ['websockets', 'rest', 'javascript'] },
       ],
     },
