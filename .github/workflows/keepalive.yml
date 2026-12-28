@@ -12,7 +12,7 @@ jobs:
       - name: Ping the server
         run: |
           for i in 1 2 3; do
-            code=$(curl -s -o /dev/null -m 90 -w '%{http_code}' https://jobhunting-backend.onrender.com/api/status || true)
+            code=$(curl -s -o /dev/null -m 90 -w '%{http_code}' https://jobhunting-backend-jg1o.onrender.com/api/status || true)
             echo "attempt $i: $code"
             [ "$code" = "200" ] && exit 0
             sleep 20
